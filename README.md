@@ -31,7 +31,17 @@ plugins/            三个自建插件的源码（整目录丢进 obs-studio/plu
 patches/            10 个 unified diff，对 OBS 33.0.3 打
 packaging/          DEBIAN/control 与打包脚本
 dist/               编译好的 deb（主程序、freeze 滤镜、4 个自建依赖）
-docs/               改动清单（11 处补丁的成因与处理）
+dist/extras/        依赖表里的归档件（libva、pciutils 留档、control 原文、README）
+source/             整棵已打补丁的 obs-studio 源码（tar.gz，16M，不含 .git）
+build-notes/        最后一次安装日志、CMake 关键配置快照
+docs/               改动清单（11 处补丁的成因）、四个依赖的编译方法
+```
+
+不想打补丁的话，直接用 `source/obs-studio-33.0.3-termux-已打补丁源码.tar.gz`，解开就是编好的状态。
+
+```bash
+tar xzf source/obs-studio-33.0.3-termux-已打补丁源码.tar.gz
+# 得到 obs-studio/，里面就是打过 10 个补丁 + 已放入三个插件的树
 ```
 
 ## 快速安装（只想用的话）

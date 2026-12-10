@@ -1,0 +1,32 @@
+Package: obs-studio
+Version: 33.0.3
+Architecture: aarch64
+Maintainer: local <local@termux>
+Installed-Size: 0
+Depends: libc++, libudev-zero, libpci, libva, libdrm, libjpeg-turbo, pulseaudio, ffmpeg, qt6-qtbase, libx264, libcurl, libjansson
+Section: x11
+Priority: optional
+Description: OBS Studio 33.0.3 for Termux (Android/ARM64)
+ 从 33.0.3 tag 源码自编译的 Termux 版本，采集链路按需改造：
+ 相机走 Termux:API（termux-camera-photo 轮询抓帧 + libjpeg 解码）、
+ 麦克风走 Termux:API（termux-microphone-record 分段录制 + ffmpeg 解码）、
+ 系统音频走 PulseAudio 的 sink monitor 内录。
+ .
+ 附加源（plugin id）：
+  - termux_camera_source        Termux:API 相机
+  - termux_mic_source           Termux:API 麦克风
+  - pulse_system_audio_source   PulseAudio 系统音频
+ .
+ Depends 说明：
+  libc++         Termux 的 C++ 运行时（此环境不存在名为 libc 的包）
+  libudev-zero   本地自编译，libudev 轻量实现，供 linux-v4l2 的 udev 检测
+  libpci         本地自编译自 pciutils 3.15.0，供 obs-ffmpeg 的 VA-API 设备名查询
+  libva / libdrm VA-API 与 DRM 探测
+  libjpeg-turbo  相机源解码 JPEG
+  pulseaudio     parec / pactl，系统音频内录与麦克风模块管理
+  ffmpeg         命令行解码，麦克风分段 m4a 转 PCM
+  qt6-qtbase     前端界面
+  libx264 / libcurl / libjansson  编码、网络与配置序列化
+ .
+ 构建期依赖（运行期不需要）：
+  clang、cmake、ninja、pkg-config、git。
