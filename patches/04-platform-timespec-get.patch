@@ -1,0 +1,21 @@
+--- a/libobs/util/platform.c
++++ b/libobs/util/platform.c
+@@ -797,6 +797,18 @@
+ 	uint64_t timestamp;
+ } timespec_offset = {0};
+ 
++#ifdef __ANDROID__
++/* bionic 没有 C11 的 timespec_get，这里用 clock_gettime 兜底 */
++static int termux_timespec_get(struct timespec *ts, int base)
++{
++	if (base != TIME_UTC || !ts)
++		return 0;
++	clock_gettime(CLOCK_REALTIME, ts);
++	return TIME_UTC;
++}
++#define timespec_get termux_timespec_get
++#endif
++
+ static void init_timespec_offset(void)
+ {
+ 	timespec_offset.ts_valid = timespec_get(&timespec_offset.ts, TIME_UTC) == TIME_UTC;

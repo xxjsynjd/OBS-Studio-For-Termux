@@ -1,0 +1,123 @@
+# OBS-Studio-For-Termux
+
+把 OBS Studio 33.0.3 搬到 Android / Termux（aarch64，无 root）的源码补丁、自建输入源插件，以及编译好的 deb 包。
+
+Termux 官方源里的 `obs-studio` 是给 x86-64 编的，在 ARM 设备上直接 `Segmentation fault`（`ELF 64-bit LSB pie executable, x86-64`）。这个仓库就是把 33.0.3 的源码真正编成 aarch64 能跑的样子，并把 Android 上缺的三块输入补上。
+
+## 实测环境
+
+| 项目 | 值 |
+|---|---|
+| 设备 | 小米平板 2410CRP4CC |
+| 系统 | Android（无 root） |
+| 环境 | Termux + X11（Termux:X11 / VNC），aarch64 |
+| OBS | 33.0.3（tag `33.0.3`），版本串 `OBS Studio - 33.0.3-modified` |
+| 安装体积 | deb 5.7MB / 展开 31MB |
+
+## 三个自建输入源
+
+| 插件 | 源 ID | 说明 |
+|---|---|---|
+| `termux-camera` | `termux_camera_source` | 后台线程按 fps 调 `termux-camera-photo` 落 JPEG，libjpeg 按 1/4 DCT 解码，转 BGRA 后 `obs_source_output_video`。带全黑帧过滤（无预览连续拍照时传感器会偶发黑帧） |
+| `termux-mic` | `termux_mic_source` | 分段调 `termux-microphone-record` 录 m4a，ffmpeg 解成 s16le 48k 双声道送入 OBS |
+| `pulse-system-audio` | `pulse_system_audio_source` | `parec --device=OpenSL_ES_sink.monitor` 读系统播放的混音（内录），s16 转 float planar |
+
+三个插件都注册成 core module，随主包装在 `lib/obs-modules/core/`。
+
+## 目录结构
+
+```
+plugins/            三个自建插件的源码（整目录丢进 obs-studio/plugins/）
+patches/            10 个 unified diff，对 OBS 33.0.3 打
+packaging/          DEBIAN/control 与打包脚本
+dist/               编译好的 deb（主程序、freeze 滤镜、4 个自建依赖）
+docs/               改动清单（11 处补丁的成因与处理）
+```
+
+## 快速安装（只想用的话）
+
+按顺序装，先依赖后主程序：
+
+```bash
+pkg install x11-repo && pkg install pulseaudio ffmpeg qt6-qtbase qt6-qtsvg mesa libx11 libxcb libx264 \
+    libcurl libjansson libjpeg-turbo libva libdrm libandroid-shmem fontconfig freetype glib libsrt \
+    librist librnnoise luajit speexdsp python zlib libv4l libwayland libxkbcommon alsa-lib
+
+dpkg -i dist/libudev-zero_1.0.4_aarch64.deb
+dpkg -i dist/libpci_3.15.0_aarch64.deb
+dpkg -i dist/libvpl_2.15.0_aarch64.deb
+dpkg -i dist/ffnvcodec_13.1_all.deb
+dpkg -i dist/obs-studio_33.0.3_aarch64.deb
+dpkg -i dist/obs-freeze-filter_0.3.5_aarch64.deb     # 可选
+```
+
+启动：`obs`（需要 X11 环境，如 Termux:X11 或 VNC 桌面）。
+
+## 从源码构建
+
+前提：装了依赖（见上）和 `clang`、`cmake`、`make`、`python`，并且准备了一份 simde 头文件（`$HOME/deps-ext/simde`）。
+
+```bash
+# 1. 取源码
+git clone --depth 1 --branch 33.0.3 https://github.com/obsproject/obs-studio.git ~/obs-studio
+
+# 2. 打补丁（顺序无所谓，互不重叠）
+cd ~/obs-studio
+for p in /path/to/OBS-Studio-For-Termux/patches/*.patch; do patch -p1 < "$p"; done
+
+# 3. 放进三个插件
+cp -r /path/to/OBS-Studio-For-Termux/plugins/* plugins/
+
+# 4. 配置
+cmake -S . -B ~/obs-build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SYSTEM_NAME=Linux \
+  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+  -DCMAKE_C_COMPILER=$PREFIX/bin/clang \
+  -DCMAKE_CXX_COMPILER=$PREFIX/bin/clang++ \
+  -DCMAKE_HAVE_LIBC_PTHREAD=1 \
+  -DENABLE_BROWSER=OFF -DENABLE_WEBSOCKET=OFF -DENABLE_VLC=OFF \
+  -DENABLE_TERMUX_CAMERA=ON -DENABLE_TERMUX_MIC=ON -DENABLE_PULSE_SYSTEM_AUDIO=ON \
+  -DSIMDe_INCLUDE_DIR=$HOME/deps-ext/simde
+
+# 5. 编
+make -C ~/obs-build -j4
+
+# 6. 打包
+bash packaging/build-deb.sh
+```
+
+`packaging/build-deb.sh` 会做三件容易踩坑的事：`DESTDIR` 安装、修权限（目录 755 / 文件 644 / `bin` 与 `*.so*` 755）、`dpkg-deb --build`。
+
+## 补丁清单
+
+| # | 文件 | 解决的问题 |
+|---|---|---|
+| 01 | `cmake/common/osconfig.cmake` | CMake 把 Termux 的 host 报成 `Android`，OBS 无此分支导致 `include(compilerconfig)` 失败 |
+| 02 | `cmake/common/helpers_common.cmake` | 缺 browser 子模块时 `check_obs_browser()` 直接 FATAL_ERROR |
+| 03 | `plugins/CMakeLists.txt` | 加 `ENABLE_BROWSER` / `ENABLE_WEBSOCKET` 开关、`OS_TERMUX_SKIP_MODULES` 跳过清单、三个自建插件的注册 |
+| 04 | `libobs/util/platform.c` | bionic 没有 C11 的 `timespec_get` |
+| 05 | `libobs/util/threading-posix.c` | `os_set_thread_name()` 只在 `__GLIBC__` 下实现，Android 上函数体为空触发 `-Werror` |
+| 06 | `libobs-opengl/gl-x11-egl.c` | Android EGL 头把 `EGLNativeWindowType` 定义成 `struct ANativeWindow*`，传 `xcb_window_t` 编译不过 |
+| 07 | `plugins/linux-v4l2/v4l2-output.c` | bionic 既无 `versionsort` 也无 `strverscmp`，自写自然排序 |
+| 08 | `plugins/linux-capture/CMakeLists.txt` | Termux 的 `sys/shm.h` 把 `shmget` 宏替换成 `libandroid_shmget`，不链接就加载失败 |
+| 09 | `plugins/linux-capture/xcomposite-input.c` | OBS 33 只剩 EGL 后端，Termux 的 mesa EGL 不支持 `EGL_NATIVE_PIXMAP_KHR`；另 Firefox 把内容画在覆盖父窗口的子窗口里 |
+| 10 | `plugins/obs-nvenc/CMakeLists.txt` | 自测子目录与 ffnvcodec 13.1 的 NVML 头结构体冲突 |
+
+补丁 09 是这套里最折腾的一个，处理方式：
+
+- `gs_texture_create_from_pixmap` 返回 NULL 时退回 CPU 路径，`XGetImage` 取像素后 `gs_texture_set_image`，限流约 15fps
+- 枚举窗口的子窗口，挑"可见且覆盖面积 ≥90%"的最大者作为实际采集目标（Firefox、Chrome 这类自绘窗口的顶层是空的）
+
+## 已知限制
+
+- **窗口采集是 CPU 回退**，约 15fps，4K 窗口会吃 CPU。有 GPU 直通的设备可以试着改回 EGL 纹理路径
+- **相机上限约 0.55 fps**：`termux-camera-photo` 单张要 1.6~1.9 秒，这是 API 本身的限制；加上无预览连续拍照会偶发全黑帧（已做丢弃，但会丢帧）
+- **麦克风是分段录 m4a**，段接缝有几十到几百毫秒断音。改走 `parec --device=OpenSL_ES_source` 读 PCM 可以去掉接缝，但没做
+- 相机源 `tmp_path` 是固定路径，多实例并发会互相覆盖
+- `rtmp-services` 的远程配置拉不到（TLS 错误），但内置服务列表可用
+- 平板直连 GitHub 会 `TLS unexpected eof`，源码得先在本机克隆再推过去
+
+## 许可
+
+补丁与自建插件跟随 OBS Studio 的 GPL-2.0。仓库不含 OBS 主体源码，只放 diff 和新增文件。

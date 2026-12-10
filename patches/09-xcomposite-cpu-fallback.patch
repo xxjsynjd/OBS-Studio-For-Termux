@@ -1,0 +1,211 @@
+--- a/plugins/linux-capture/xcomposite-input.c
++++ b/plugins/linux-capture/xcomposite-input.c
+@@ -20,10 +20,13 @@
+ #include "xcomposite-input.h"
+ #include <util/platform.h>
+ #include <util/dstr.h>
++#include <util/bmem.h>
+ #include <util/darray.h>
+ 
+ #define WIN_STRING_DIV "\r\n"
+ #define FIND_WINDOW_INTERVAL 2.0
++/* CPU 回退路径的取帧间隔，约 15fps，避免整屏拷贝打满总线 */
++#define XCOMP_CPU_MIN_INTERVAL_NS 66000000ULL
+ 
+ static Display *disp = NULL;
+ static xcb_connection_t *conn = NULL;
+@@ -61,6 +64,15 @@
+ 	Pixmap pixmap;
+ 	gs_texture_t *gltex;
+ 
++	/* 真正承载画面的窗口（可能下沉到子窗口） */
++	xcb_window_t cap_win;
++
++	/* EGL 拿不到 pixmap 纹理时的 CPU 回退 */
++	bool cpu_path;
++	uint8_t *cpu_buf;
++	size_t cpu_buf_size;
++	uint64_t cpu_last_ns;
++
+ 	pthread_mutex_t lock;
+ 
+ 	bool show_cursor;
+@@ -337,6 +349,14 @@
+ 		s->gltex = 0;
+ 	}
+ 
++	if (s->cpu_buf) {
++		bfree(s->cpu_buf);
++		s->cpu_buf = NULL;
++		s->cpu_buf_size = 0;
++	}
++	s->cpu_path = false;
++	s->cap_win = 0;
++
+ 	if (s->pixmap) {
+ 		XFreePixmap(disp, s->pixmap);
+ 		s->pixmap = 0;
+@@ -351,6 +371,47 @@
+ 	return 0;
+ }
+ 
++
++/* Firefox/Chromium 这类自绘窗口会把内容画在覆盖父窗口的子窗口里，
++ * 直接抓顶层只会得到全黑。这里挑一个覆盖面积 >=90% 的可见子窗口。 */
++static xcb_window_t xcomp_pick_capture_window(xcb_connection_t *conn, xcb_window_t win, uint32_t pw, uint32_t ph)
++{
++	xcb_query_tree_reply_t *tree = xcb_query_tree_reply(conn, xcb_query_tree(conn, win), NULL);
++	if (!tree)
++		return win;
++
++	xcb_window_t best = win;
++	uint64_t best_area = 0;
++	int n = xcb_query_tree_children_length(tree);
++	xcb_window_t *kids = xcb_query_tree_children(tree);
++
++	for (int i = 0; i < n; i++) {
++		xcb_get_geometry_reply_t *g =
++			xcb_get_geometry_reply(conn, xcb_get_geometry(conn, kids[i]), NULL);
++		if (!g)
++			continue;
++
++		xcb_get_window_attributes_reply_t *a =
++			xcb_get_window_attributes_reply(conn, xcb_get_window_attributes(conn, kids[i]), NULL);
++		bool viewable = a && a->map_state == XCB_MAP_STATE_VIEWABLE;
++		free(a);
++
++		if (viewable && pw && ph &&
++		    (uint64_t)g->width * 100 >= (uint64_t)pw * 90 &&
++		    (uint64_t)g->height * 100 >= (uint64_t)ph * 90) {
++			uint64_t area = (uint64_t)g->width * g->height;
++			if (area > best_area) {
++				best_area = area;
++				best = kids[i];
++			}
++		}
++		free(g);
++	}
++
++	free(tree);
++	return best;
++}
++
+ void xcomp_create_pixmap(xcb_connection_t *conn, struct xcompcap *s, int log_level)
+ {
+ 	if (!s->win)
+@@ -379,18 +440,42 @@
+ 	if (vert_borders > s->height || hori_borders > s->width)
+ 		return;
+ 
++	s->cap_win = xcomp_pick_capture_window(conn, s->win, s->width, s->height);
++	if (s->cap_win != s->win) {
++		xcb_get_geometry_reply_t *cg =
++			xcb_get_geometry_reply(conn, xcb_get_geometry(conn, s->cap_win), NULL);
++		if (cg) {
++			s->width = cg->width;
++			s->height = cg->height;
++			free(cg);
++		}
++		blog(log_level, "采集目标下沉到子窗口 0x%x (%ux%u)", s->cap_win, s->width, s->height);
++	}
++
++	xcb_composite_redirect_window_checked(conn, s->cap_win, XCB_COMPOSITE_REDIRECT_AUTOMATIC);
++
+ 	s->pixmap = xcb_generate_id(conn);
+-	xcb_void_cookie_t name_cookie = xcb_composite_name_window_pixmap_checked(conn, s->win, s->pixmap);
++	xcb_void_cookie_t name_cookie = xcb_composite_name_window_pixmap_checked(conn, s->cap_win, s->pixmap);
+ 	err = NULL;
+ 	if ((err = xcb_request_check(conn, name_cookie)) != NULL) {
+-		blog(log_level, "xcb_composite_name_window_pixmap failed");
++		blog(log_level, "xcb_composite_name_window_pixmap failed，改用 CPU 直接从窗口读像素");
+ 		s->pixmap = 0;
++		s->cpu_path = true;
++		s->gltex = gs_texture_create(s->width, s->height, GS_BGRA, 1, NULL, GS_DYNAMIC);
+ 		return;
+ 	}
+ 
+ 	XErrorHandler prev = XSetErrorHandler(silence_x11_errors);
+ 	s->gltex = gs_texture_create_from_pixmap(s->width, s->height, GS_BGRA_UNORM, GL_TEXTURE_2D, (void *)s->pixmap);
+ 	XSetErrorHandler(prev);
++
++	if (!s->gltex) {
++		/* Termux/Xwayland 这套 EGL 不支持 EGL_NATIVE_PIXMAP_KHR，
++		 * gs_texture_create_from_pixmap 只会返回 NULL。退回 CPU 读像素再上传。 */
++		s->cpu_path = true;
++		s->gltex = gs_texture_create(s->width, s->height, GS_BGRA, 1, NULL, GS_DYNAMIC);
++		blog(log_level, "pixmap 纹理不可用，改用 CPU 抓取 %ux%u", s->width, s->height);
++	}
+ }
+ 
+ struct reg_item {
+@@ -589,6 +674,60 @@
+ 	bfree(s);
+ }
+ 
++
++/* 从 pixmap（优先）或窗口本身读像素，上传到动态纹理 */
++static void xcompcap_cpu_fetch(struct xcompcap *s)
++{
++	uint64_t now = os_gettime_ns();
++	if (now - s->cpu_last_ns < XCOMP_CPU_MIN_INTERVAL_NS)
++		return;
++	s->cpu_last_ns = now;
++
++	Drawable src = s->pixmap ? (Drawable)s->pixmap
++				 : (Drawable)(s->cap_win ? s->cap_win : s->win);
++	if (!src || !s->width || !s->height)
++		return;
++
++	XImage *img = XGetImage(disp, src, 0, 0, s->width, s->height, AllPlanes, ZPixmap);
++	if (!img)
++		return;
++
++	size_t linesize = (size_t)s->width * 4;
++	size_t need = linesize * s->height;
++	if (s->cpu_buf_size < need) {
++		bfree(s->cpu_buf);
++		s->cpu_buf = (uint8_t *)bmalloc(need);
++		s->cpu_buf_size = s->cpu_buf ? need : 0;
++		if (!s->cpu_buf) {
++			XDestroyImage(img);
++			return;
++		}
++	}
++
++	if (img->bits_per_pixel == 32) {
++		for (uint32_t y = 0; y < s->height; y++)
++			memcpy(s->cpu_buf + (size_t)y * linesize,
++			       img->data + (size_t)y * img->bytes_per_line, linesize);
++	} else if (img->bits_per_pixel == 24) {
++		for (uint32_t y = 0; y < s->height; y++) {
++			uint8_t *dst = s->cpu_buf + (size_t)y * linesize;
++			uint8_t *sp = (uint8_t *)img->data + (size_t)y * img->bytes_per_line;
++			for (uint32_t x = 0; x < s->width; x++) {
++				dst[x * 4 + 0] = sp[0];
++				dst[x * 4 + 1] = sp[1];
++				dst[x * 4 + 2] = sp[2];
++				dst[x * 4 + 3] = 0xFF;
++			}
++		}
++	} else {
++		XDestroyImage(img);
++		return;
++	}
++
++	gs_texture_set_image(s->gltex, s->cpu_buf, (uint32_t)linesize, false);
++	XDestroyImage(img);
++}
++
+ static void xcompcap_video_tick(void *data, float seconds)
+ {
+ 	struct xcompcap *s = (struct xcompcap *)data;
+@@ -653,6 +792,9 @@
+ 	if (!s->gltex)
+ 		goto done;
+ 
++	if (s->cpu_path)
++		xcompcap_cpu_fetch(s);
++
+ 	if (xcompcap_get_height(s) == 0 || xcompcap_get_width(s) == 0)
+ 		goto done;
+ 

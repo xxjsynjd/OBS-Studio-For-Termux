@@ -1,0 +1,13 @@
+--- a/plugins/obs-nvenc/CMakeLists.txt
++++ b/plugins/obs-nvenc/CMakeLists.txt
+@@ -22,7 +22,9 @@
+ add_library(obs-nvenc MODULE)
+ add_library(OBS::nvenc ALIAS obs-nvenc)
+ 
+-add_subdirectory(obs-nvenc-test)
++if(NOT OS_TERMUX)
++  add_subdirectory(obs-nvenc-test)
++endif()
+ 
+ target_sources(
+   obs-nvenc

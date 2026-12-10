@@ -1,0 +1,16 @@
+--- a/cmake/common/helpers_common.cmake
++++ b/cmake/common/helpers_common.cmake
+@@ -467,6 +467,13 @@
+     message(FATAL_ERROR "Cannot add libobs core module without existing 'libobs' target")
+   endif()
+ 
++  # Termux/Android：这些模块依赖桌面 SDK 或 bionic 上没有的组件，
++  # 由 OS_TERMUX_SKIP_MODULES 统一跳过，避免整树配置直接失败。
++  if(OS_TERMUX AND "${target}" IN_LIST OS_TERMUX_SKIP_MODULES)
++    message(STATUS "Skipping module '${target}' on Termux")
++    return()
++  endif()
++
+   set(found_platform FALSE)
+   list(LENGTH _AOP_PLATFORMS _AOP_NUM_PLATFORMS)
+ 

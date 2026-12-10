@@ -1,0 +1,73 @@
+--- a/plugins/CMakeLists.txt
++++ b/plugins/CMakeLists.txt
+@@ -21,8 +21,32 @@
+ 
+ set_property(GLOBAL APPEND PROPERTY OBS_FEATURES_ENABLED "Core Modules")
+ 
++# Termux/Android 上跳过的模块：依赖桌面 SDK（AJA/DeckLink）、
++# bionic 上没有的库（libdatachannel、JACK、pipewire、VLC）或 Qt 插件框架。
++set(
++  OS_TERMUX_SKIP_MODULES
++  ""
++  CACHE STRING
++  "Modules to skip on Termux/Android (semicolon-separated)"
++)
++if(OS_TERMUX AND NOT OS_TERMUX_SKIP_MODULES)
++  set(
++    OS_TERMUX_SKIP_MODULES
++    "aja;aja-output-ui;decklink;decklink-captions;decklink-output-ui;obs-vst;obs-vst3;vlc-video;linux-jack;linux-pipewire;obs-webrtc"
++    CACHE STRING
++    "Modules to skip on Termux/Android (semicolon-separated)"
++    FORCE
++  )
++endif()
++
++option(ENABLE_BROWSER "Build obs-browser (requires CEF)" ON)
++
+ macro(check_obs_browser)
+-  if((OS_WINDOWS AND CMAKE_VS_PLATFORM_NAME MATCHES "(ARM64|x64)") OR OS_MACOS OR OS_LINUX)
++  if(NOT ENABLE_BROWSER)
++    message(STATUS "obs-browser disabled via -DENABLE_BROWSER=OFF")
++    add_custom_target(obs-browser)
++    target_disable(obs-browser)
++  elseif((OS_WINDOWS AND CMAKE_VS_PLATFORM_NAME MATCHES "(ARM64|x64)") OR OS_MACOS OR OS_LINUX)
+     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/obs-browser/CMakeLists.txt")
+       message(FATAL_ERROR "Required submodule 'obs-browser' not available.")
+     else()
+@@ -34,8 +58,12 @@
+   endif()
+ endmacro()
+ 
++option(ENABLE_WEBSOCKET "Build obs-websocket" ON)
++
+ macro(check_obs_websocket)
+-  if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/obs-websocket/CMakeLists.txt")
++  if(NOT ENABLE_WEBSOCKET)
++    message(STATUS "obs-websocket disabled via -DENABLE_WEBSOCKET=OFF")
++  elseif(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/obs-websocket/CMakeLists.txt")
+     message(FATAL_ERROR "Required submodule 'obs-websocket' not available.")
+   else()
+     add_core_module(obs-websocket)
+@@ -71,6 +99,10 @@
+     WITH_MESSAGE
+ )
+ add_core_module(image-source)
++option(ENABLE_FREEZE_FILTER "Build third-party obs-freeze-filter (packaged separately)" OFF)
++if(ENABLE_FREEZE_FILTER)
++  add_core_module(obs-freeze-filter)
++endif()
+ add_core_module(linux-alsa PLATFORMS LINUX FREEBSD OPENBSD)
+ add_core_module(linux-capture PLATFORMS LINUX FREEBSD OPENBSD)
+ add_core_module(linux-jack PLATFORMS LINUX FREEBSD OPENBSD)
+@@ -109,8 +141,11 @@
+ 
+ add_core_module(obs-x264)
+ add_core_module(oss-audio PLATFORMS FREEBSD OPENBSD)
++add_core_module(pulse-system-audio PLATFORMS LINUX)
+ add_core_module(rtmp-services)
+ add_core_module(sndio PLATFORMS LINUX FREEBSD OPENBSD)
++add_core_module(termux-camera PLATFORMS LINUX)
++add_core_module(termux-mic PLATFORMS LINUX)
+ add_core_module(text-freetype2)
+ add_core_module(vlc-video WITH_MESSAGE)
+ add_core_module(win-capture PLATFORMS WINDOWS)

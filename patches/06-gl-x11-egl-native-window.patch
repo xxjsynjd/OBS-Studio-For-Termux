@@ -1,0 +1,11 @@
+--- a/libobs-opengl/gl-x11-egl.c
++++ b/libobs-opengl/gl-x11-egl.c
+@@ -419,7 +419,7 @@
+ 		goto fail_window_surface;
+ 	}
+ 
+-	const EGLSurface surface = eglCreateWindowSurface(plat->edisplay, plat->config, wid, 0);
++	const EGLSurface surface = eglCreateWindowSurface(plat->edisplay, plat->config, (EGLNativeWindowType)(uintptr_t)wid, 0);
+ 	if (EGL_NO_SURFACE == surface) {
+ 		blog(LOG_ERROR, "Cannot get window EGL surface: %s", get_egl_error_string());
+ 		goto fail_window_surface;

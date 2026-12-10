@@ -1,0 +1,12 @@
+Package: obs-studio
+Version: 33.0.3
+Architecture: aarch64
+Maintainer: local <local@termux>
+Installed-Size: 30932
+Depends: libc++, ffmpeg, qt6-qtbase, qt6-qtsvg, mesa, libx11, libxcb, libx264, libcurl, libjansson, libjpeg-turbo, pulseaudio, libva, libdrm, libpci, libudev-zero, libandroid-shmem, fontconfig, freetype, glib, libsrt, librist, librnnoise, luajit, speexdsp, python, zlib, libuuid, libv4l, libwayland, libxkbcommon, alsa-lib, libvpl
+Section: video
+Priority: optional
+Description: OBS Studio 33.0.3 for Termux (aarch64, no root)
+ Built from obs-studio 33.0.3 with Termux/Android patches and three extra input
+ plugins: termux-camera, termux-mic, pulse-system-audio. Third-party plugins are
+ shipped as separate packages.

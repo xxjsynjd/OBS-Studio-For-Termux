@@ -1,0 +1,59 @@
+--- a/plugins/linux-v4l2/v4l2-output.c
++++ b/plugins/linux-v4l2/v4l2-output.c
+@@ -7,6 +7,8 @@
+ #include <sys/ioctl.h>
+ #include <fcntl.h>
+ #include <unistd.h>
++#include <stdlib.h>
++#include <ctype.h>
+ #include <dirent.h>
+ #include <errno.h>
+ #include <string.h>
+@@ -64,6 +66,36 @@
+ 	return result;
+ }
+ 
++
++#if defined(__ANDROID__)
++/* bionic 没有 glibc 的 versionsort，用 strverscmp 兜底 */
++static int termux_natural_cmp(const char *a, const char *b)
++{
++	while (*a && *b) {
++		if (isdigit((unsigned char)*a) && isdigit((unsigned char)*b)) {
++			char *ea, *eb;
++			long va = strtol(a, &ea, 10);
++			long vb = strtol(b, &eb, 10);
++			if (va != vb)
++				return va < vb ? -1 : 1;
++			a = ea;
++			b = eb;
++			continue;
++		}
++		if (*a != *b)
++			return (unsigned char)*a < (unsigned char)*b ? -1 : 1;
++		a++;
++		b++;
++	}
++	return (*a) ? 1 : ((*b) ? -1 : 0);
++}
++
++static int termux_versionsort(const struct dirent **a, const struct dirent **b)
++{
++	return termux_natural_cmp((*a)->d_name, (*b)->d_name);
++}
++#endif
++
+ static bool loopback_module_loaded()
+ {
+ 	bool loaded = false;
+@@ -243,7 +275,9 @@
+ #endif
+ 
+ 	n = scandir("/dev", &list, scanfilter,
+-#if defined(__linux__)
++#if defined(__ANDROID__)
++		    termux_versionsort
++#elif defined(__linux__)
+ 		    versionsort
+ #else
+ 		    alphasort

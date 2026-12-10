@@ -1,0 +1,24 @@
+--- a/cmake/common/osconfig.cmake
++++ b/cmake/common/osconfig.cmake
+@@ -12,12 +12,20 @@
+   set(CMAKE_CXX_EXTENSIONS FALSE)
+   list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos")
+   set(OS_MACOS TRUE)
+-elseif(CMAKE_HOST_SYSTEM_NAME MATCHES "Linux|FreeBSD|OpenBSD")
++elseif(CMAKE_HOST_SYSTEM_NAME MATCHES "Linux|FreeBSD|OpenBSD|Android")
+   set(CMAKE_CXX_EXTENSIONS FALSE)
+   list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/linux")
+   string(TOUPPER "${CMAKE_HOST_SYSTEM_NAME}" _SYSTEM_NAME_U)
+   set(OS_${_SYSTEM_NAME_U} TRUE)
+ 
++  # Termux/Android 走 bionic，CMake 会把 host 报成 Android。
++  # 这里把它当作 Linux 处理，好让 cmake/linux 的模块和 PLATFORMS LINUX 生效。
++  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Android")
++    set(OS_LINUX TRUE)
++    set(OS_TERMUX TRUE)
++    message(STATUS "Detected Android/Termux host, treating as Linux (OS_TERMUX=TRUE)")
++  endif()
++
+   option(ENABLE_FLATPAK "Enable Flatpak-specific implementations." OFF)
+   mark_as_advanced(ENABLE_FLATPAK)
+ 

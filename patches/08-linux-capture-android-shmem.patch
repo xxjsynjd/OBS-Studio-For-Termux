@@ -1,0 +1,12 @@
+--- a/plugins/linux-capture/CMakeLists.txt
++++ b/plugins/linux-capture/CMakeLists.txt
+@@ -28,4 +28,9 @@
+   PRIVATE OBS::libobs OBS::glad X11::X11 XCB::XCB XCB::XFIXES XCB::RANDR XCB::SHM XCB::XINERAMA XCB::COMPOSITE
+ )
+ 
++if(OS_TERMUX)
++  # Termux 的 sys/shm.h 把 shmget 改名成 libandroid_shmget，实现在 libandroid-shmem.so
++  target_link_libraries(linux-capture PRIVATE android-shmem)
++endif()
++
+ set_target_properties_obs(linux-capture PROPERTIES FOLDER plugins PREFIX "")
