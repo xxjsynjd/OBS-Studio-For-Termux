@@ -2,4 +2,4 @@
 *.so
 build/
 obs-deb/
-*.tar.gz
+!source/*.tar.gz
