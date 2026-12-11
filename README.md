@@ -70,16 +70,16 @@ CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 
 ## 手机端 App（CamStream）
 
-`android/` 是一套不依赖 gradle 的 Android 工程，用 Camera2 + `ImageReader(JPEG)` 持续出帧，内置 HTTP 服务端托管数据面和管理面。
+`android/` 是一套不依赖 gradle 的 Android 工程，用 Camera2 + `ImageReader(YUV_420_888)` 持续取帧、App 内转 NV21 压 JPEG，内置 HTTP 服务端托管数据面和管理面。
 
-装 `dist/CamStream-1.0.apk`，打开授权相机，点「启动服务」，屏幕会直接给两个地址：
+装 `dist/CamStream-1.4.apk`，打开授权相机，点「启动服务」，屏幕会直接给两个地址：
 
 | 用途 | 地址 |
 |---|---|
 | OBS 拉流 | `http://<手机IP>:8080/video` |
 | 管理界面 | `http://<手机IP>:8080/`（手机浏览器或电脑都能开） |
 
-管理界面里能改：摄像头（前/后）、分辨率（480p/720p/1080p/最高）、JPEG 质量、端口。改完立刻生效，采集会重启一下。状态区显示实时帧率、分辨率、在线客户端数、单帧大小、运行时长。
+管理界面里能改：摄像头（前/后）、分辨率（480p/720p/1080p/最高）、JPEG 质量、采集模式（yuv / jpeg）、帧率上限（5~30）、端口。改完立刻生效，采集会重启一下。状态区显示实时帧率、分辨率、在线客户端数、单帧大小、运行时长。
 
 预览、状态、改参数全走同一端口：`/video` 是 MJPEG，`/api/status` 是状态 JSON，`/api/config` 改参数，`/snapshot` 单张快照。
 
@@ -88,10 +88,18 @@ CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 ```bash
 cd android
 JAVA_HOME=~/jdk17 ANDROID_HOME=~/android-sdk bash build.sh
-# 产出 out/CamStream-1.0.apk
+# 产出 out/CamStream-1.4.apk
 ```
 
 打包走 aapt2 → javac → d8 → zipalign → apksigner 五步，不碰 gradle，也不用联网拉依赖。
+
+### 踩过的坑：设备错误 4
+
+把 JPEG 输出塞进 `TEMPLATE_RECORD` 的重复请求，部分 HAL 会直接回 `ERROR_CAMERA_DEVICE(4)` 并关掉设备，表现为相机指示灯亮一下就灭、一帧都拿不到。日志里是「打开成功 → 0.5~1 秒 → 设备错误 4」的循环。
+
+正确做法是走 `YUV_420_888` + `TEMPLATE_PREVIEW`，取帧后自己转 NV21 再 `YuvImage.compressToJpeg`，并按目标帧率丢帧限流。HAL 直出 JPEG 只作可选项（小米平板 2410CRP4CC 上不可用）。
+
+日志默认写 `/sdcard/CamStream/camstream.log`（需授予「所有文件访问权限」，否则退回应用专属目录），也可以直接 `/api/log` 在线看。
 
 ## 快速安装（只想用的话）
 
