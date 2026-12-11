@@ -273,6 +273,120 @@ static int rc_connect(const char *host, int port, int timeout_s)
 	return fd;
 }
 
+
+/* ---------------- 服务端配置下发（camstream /api/config） ---------------- */
+
+struct rc_cfg_req {
+	char host[128];
+	int port;
+	char path[512];
+};
+
+/* 后台线程发一次 GET，不阻塞属性面板 */
+static void *rc_cfg_thread(void *param)
+{
+	struct rc_cfg_req *r = (struct rc_cfg_req *)param;
+	int fd = rc_connect(r->host, r->port, 3);
+	if (fd < 0) {
+		blog(LOG_WARNING, "[remote-camera] 配置下发失败：连不上 %s:%d",
+		     r->host, r->port);
+		bfree(r);
+		return NULL;
+	}
+
+	char req[768];
+	int n = snprintf(req, sizeof(req),
+			 "GET %s HTTP/1.0\r\nHost: %s:%d\r\n"
+			 "Connection: close\r\n\r\n",
+			 r->path, r->host, r->port);
+	if (n > 0 && write(fd, req, (size_t)n) == n) {
+		char resp[1024];
+		ssize_t got = recv(fd, resp, sizeof(resp) - 1, 0);
+		if (got > 0) {
+			resp[got] = '\0';
+			char *body = strstr(resp, "\r\n\r\n");
+			body = body ? body + 4 : resp;
+			blog(LOG_INFO, "[remote-camera] 已下发 %s → %s",
+			     r->path, body);
+		} else {
+			blog(LOG_WARNING, "[remote-camera] 下发 %s 无响应", r->path);
+		}
+	}
+	close(fd);
+	bfree(r);
+	return NULL;
+}
+
+static void rc_post_config(obs_data_t *settings, const char *key, const char *val)
+{
+	char url[512];
+	char host[128], path[512];
+	int port = 0;
+	bool is_http = true;
+
+	const char *u = obs_data_get_string(settings, "url");
+	snprintf(url, sizeof(url), "%s", u ? u : "");
+	host[0] = '\0';
+	if (rc_parse_url(url, &is_http, host, sizeof(host), &port, path,
+			 sizeof(path)) != 0 || !is_http) {
+		blog(LOG_WARNING, "[remote-camera] 服务端地址无效，无法下发 %s", key);
+		return;
+	}
+
+	struct rc_cfg_req *r = (struct rc_cfg_req *)bzalloc(sizeof(*r));
+	snprintf(r->host, sizeof(r->host), "%s", host);
+	r->port = port;
+	snprintf(r->path, sizeof(r->path), "/api/config?%s=%s", key, val);
+
+	pthread_t th;
+	if (pthread_create(&th, NULL, rc_cfg_thread, r) == 0)
+		pthread_detach(th);
+	else
+		bfree(r);
+}
+
+/* 通用回调：选中具体值就下发，然后复位成「保持不变」 */
+static bool rc_on_cfg_modified(obs_properties_t *props, obs_property_t *p,
+			       obs_data_t *settings)
+{
+	UNUSED_PARAMETER(props);
+
+	const char *name = obs_property_name(p);
+	const char *val = obs_data_get_string(settings, name);
+	if (!val || val[0] == '\0')
+		return false;
+
+	const char *key = NULL;
+	if (strcmp(name, "cfg_cam") == 0)
+		key = "cam";
+	else if (strcmp(name, "cfg_preset") == 0)
+		key = "preset";
+	else if (strcmp(name, "cfg_quality") == 0)
+		key = "quality";
+	else if (strcmp(name, "cfg_mode") == 0)
+		key = "mode";
+	else if (strcmp(name, "cfg_fps") == 0)
+		key = "fps";
+	else if (strcmp(name, "cfg_rot") == 0)
+		key = "rot";
+
+	if (key)
+		rc_post_config(settings, key, val);
+
+	obs_data_set_string(settings, name, "");
+	return false;
+}
+
+static obs_property_t *rc_add_cfg_list(obs_properties_t *props, const char *name,
+				       const char *label)
+{
+	obs_property_t *p = obs_properties_add_list(
+		props, name, label, OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(p, "保持不变", "");
+	obs_property_set_modified_callback(p, rc_on_cfg_modified);
+	return p;
+}
+
 /* 从缓冲区里剥出一张完整 JPEG 并解码，循环处理黏包 */
 static void rc_drain_jpegs(struct rc_data *ctx, uint8_t *buf, size_t *len,
 			   int scale_denom)
@@ -550,6 +664,12 @@ static void rc_get_defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, "url", "http://192.168.1.100:8080/video");
 	obs_data_set_default_string(settings, "scale", "2");
 	obs_data_set_default_int(settings, "timeout", 5);
+	obs_data_set_default_string(settings, "cfg_cam", "");
+	obs_data_set_default_string(settings, "cfg_preset", "");
+	obs_data_set_default_string(settings, "cfg_quality", "");
+	obs_data_set_default_string(settings, "cfg_mode", "");
+	obs_data_set_default_string(settings, "cfg_fps", "");
+	obs_data_set_default_string(settings, "cfg_rot", "");
 }
 
 static obs_properties_t *rc_get_properties(void *data)
@@ -571,9 +691,49 @@ static obs_properties_t *rc_get_properties(void *data)
 
 	obs_properties_add_int(props, "timeout", "读超时（秒）", 1, 30, 1);
 
+	obs_property_t *cam = rc_add_cfg_list(props, "cfg_cam", "服务端：摄像头");
+	obs_property_list_add_string(cam, "后摄（id 0）", "0");
+	obs_property_list_add_string(cam, "前摄（id 1）", "1");
+
+	obs_property_t *preset =
+		rc_add_cfg_list(props, "cfg_preset", "服务端：分辨率");
+	obs_property_list_add_string(preset, "480p", "480p");
+	obs_property_list_add_string(preset, "720p", "720p");
+	obs_property_list_add_string(preset, "1080p", "1080p");
+	obs_property_list_add_string(preset, "最高（max）", "max");
+
+	obs_property_t *quality =
+		rc_add_cfg_list(props, "cfg_quality", "服务端：JPEG 质量");
+	obs_property_list_add_string(quality, "50", "50");
+	obs_property_list_add_string(quality, "60", "60");
+	obs_property_list_add_string(quality, "70", "70");
+	obs_property_list_add_string(quality, "80", "80");
+	obs_property_list_add_string(quality, "90", "90");
+	obs_property_list_add_string(quality, "100", "100");
+
+	obs_property_t *mode = rc_add_cfg_list(props, "cfg_mode", "服务端：采集模式");
+	obs_property_list_add_string(mode, "yuv（App 内转码，稳）", "yuv");
+	obs_property_list_add_string(mode, "jpeg（HAL 直出，部分机型会崩）", "jpeg");
+
+	obs_property_t *fps = rc_add_cfg_list(props, "cfg_fps", "服务端：帧率上限");
+	obs_property_list_add_string(fps, "5 fps", "5");
+	obs_property_list_add_string(fps, "10 fps", "10");
+	obs_property_list_add_string(fps, "15 fps", "15");
+	obs_property_list_add_string(fps, "20 fps", "20");
+	obs_property_list_add_string(fps, "30 fps", "30");
+
+	obs_property_t *rot = rc_add_cfg_list(props, "cfg_rot", "服务端：画面方向");
+	obs_property_list_add_string(rot, "自动（按传感器）", "auto");
+	obs_property_list_add_string(rot, "0°", "0");
+	obs_property_list_add_string(rot, "90° 顺时针", "90");
+	obs_property_list_add_string(rot, "180°", "180");
+	obs_property_list_add_string(rot, "270° 顺时针", "270");
+
 	obs_properties_add_text(props, "hint",
 				"http:// 走 MJPEG（兼容 IP Webcam / mjpg-streamer）；"
-				"tcp:// 走 [4字节长度][JPEG] 裸帧。",
+				"tcp:// 走 [4字节长度][JPEG] 裸帧。"
+				"下面几项直接调 CamStream 的 /api/config，改完服务端会重启采集，"
+				"画面断一两秒后自动重连；下拉框选完会自动回到「保持不变」。",
 				OBS_TEXT_INFO);
 
 	return props;
