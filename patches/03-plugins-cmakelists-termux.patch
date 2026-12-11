@@ -59,11 +59,12 @@
  add_core_module(linux-alsa PLATFORMS LINUX FREEBSD OPENBSD)
  add_core_module(linux-capture PLATFORMS LINUX FREEBSD OPENBSD)
  add_core_module(linux-jack PLATFORMS LINUX FREEBSD OPENBSD)
-@@ -109,8 +141,11 @@
+@@ -109,8 +141,12 @@
  
  add_core_module(obs-x264)
  add_core_module(oss-audio PLATFORMS FREEBSD OPENBSD)
 +add_core_module(pulse-system-audio PLATFORMS LINUX)
++add_core_module(remote-camera PLATFORMS LINUX)
  add_core_module(rtmp-services)
  add_core_module(sndio PLATFORMS LINUX FREEBSD OPENBSD)
 +add_core_module(termux-camera PLATFORMS LINUX)

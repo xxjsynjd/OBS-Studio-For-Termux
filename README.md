@@ -14,20 +14,22 @@ Termux 官方源里的 `obs-studio` 是给 x86-64 编的，在 ARM 设备上直�
 | OBS | 33.0.3（tag `33.0.3`），版本串 `OBS Studio - 33.0.3-modified` |
 | 安装体积 | deb 5.7MB / 展开 31MB |
 
-## 三个自建输入源
+## 四个自建输入源
 
 | 插件 | 源 ID | 说明 |
 |---|---|---|
 | `termux-camera` | `termux_camera_source` | 后台线程按 fps 调 `termux-camera-photo` 落 JPEG，libjpeg 按 1/4 DCT 解码，转 BGRA 后 `obs_source_output_video`。带全黑帧过滤（无预览连续拍照时传感器会偶发黑帧） |
 | `termux-mic` | `termux_mic_source` | 分段调 `termux-microphone-record` 录 m4a，ffmpeg 解成 s16le 48k 双声道送入 OBS |
 | `pulse-system-audio` | `pulse_system_audio_source` | `parec --device=OpenSL_ES_sink.monitor` 读系统播放的混音（内录），s16 转 float planar |
+| `remote-camera` | `remote_camera_source` | **网络取流**：手机当服务端推 JPEG，OBS 当客户端拉流。支持 MJPEG over HTTP 与裸 TCP（`[4字节长度][JPEG]`） |
 
 三个插件都注册成 core module，随主包装在 `lib/obs-modules/core/`。
 
 ## 目录结构
 
 ```
-plugins/            三个自建插件的源码（整目录丢进 obs-studio/plugins/）
+plugins/            四个自建插件的源码（整目录丢进 obs-studio/plugins/）
+server/             Termux 端 MJPEG 服务端脚本（给远端摄像头当服务端用）
 patches/            10 个 unified diff，对 OBS 33.0.3 打
 packaging/          DEBIAN/control 与打包脚本
 dist/               编译好的 deb（主程序、freeze 滤镜、4 个自建依赖）
@@ -42,6 +44,27 @@ docs/               改动清单（11 处补丁的成因）、四个依赖的编
 ```bash
 tar xzf source/obs-studio-33.0.3-termux-已打补丁源码.tar.gz
 # 得到 obs-studio/，里面就是打过 10 个补丁 + 已放入三个插件的树
+```
+
+## 远端摄像头（多机位）
+
+手机装个服务端 App（或直接用仓库里的 `server/termux-mjpeg-server.py`），平板上的 OBS 加一个「远端摄像头（网络取流）」源，地址填服务端即可。
+
+| 服务端 | 填进 OBS 的地址 | 说明 |
+|---|---|---|
+| `server/termux-mjpeg-server.py` | `http://<手机IP>:8080/video` | 仓库自带，Termux 一条命令起服务；受 `termux-camera-photo` 限制约 0.5fps |
+| IP Webcam（Android App） | `http://<手机IP>:8080/video` | App 内点 Start server，同一个路径 |
+| mjpg-streamer / motion | `http://<ip>:<port>/?action=stream` | 任何吐 `multipart/x-mixed-replace` 的都能接 |
+| 自写服务端 | `tcp://<ip>:9000` | 每帧 `[4 字节大端长度][JPEG]`，最省协议开销 |
+
+源属性里可调「解码缩放」：`1/2` 是默认值，4K 流用 `1/4` 能把解码 CPU 砍掉四分之三。断流后自动 2 秒退避重连。
+
+服务端示例（手机 Termux）：
+
+```bash
+pkg install python termux-api
+python server/termux-mjpeg-server.py            # 后摄，8080 端口
+CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 ```
 
 ## 快速安装（只想用的话）
@@ -88,6 +111,7 @@ cmake -S . -B ~/obs-build \
   -DCMAKE_HAVE_LIBC_PTHREAD=1 \
   -DENABLE_BROWSER=OFF -DENABLE_WEBSOCKET=OFF -DENABLE_VLC=OFF \
   -DENABLE_TERMUX_CAMERA=ON -DENABLE_TERMUX_MIC=ON -DENABLE_PULSE_SYSTEM_AUDIO=ON \
+  -DENABLE_REMOTE_CAMERA=ON \
   -DSIMDe_INCLUDE_DIR=$HOME/deps-ext/simde
 
 # 5. 编
