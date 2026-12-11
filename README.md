@@ -72,7 +72,7 @@ CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 
 `android/` 是一套不依赖 gradle 的 Android 工程，用 Camera2 + `ImageReader(YUV_420_888)` 持续取帧、App 内转 NV21 压 JPEG，内置 HTTP 服务端托管数据面和管理面。
 
-装 `dist/CamStream-1.4.apk`，打开授权相机，点「启动服务」，屏幕会直接给两个地址：
+装 `dist/CamStream-1.5.apk`，打开授权相机，点「启动服务」，屏幕会直接给两个地址：
 
 | 用途 | 地址 |
 |---|---|
@@ -88,7 +88,7 @@ CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 ```bash
 cd android
 JAVA_HOME=~/jdk17 ANDROID_HOME=~/android-sdk bash build.sh
-# 产出 out/CamStream-1.4.apk
+# 产出 out/CamStream-1.5.apk
 ```
 
 打包走 aapt2 → javac → d8 → zipalign → apksigner 五步，不碰 gradle，也不用联网拉依赖。

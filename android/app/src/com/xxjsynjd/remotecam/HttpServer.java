@@ -33,7 +33,7 @@ public class HttpServer {
         long frameSeq();
         String statusJson();
         String applyConfig(String cam, String preset, String quality, String port,
-                          String mode, String fps);
+                          String mode, String fps, String rot);
         String logTail(int maxChars);
         Context context();
     }
@@ -143,7 +143,8 @@ public class HttpServer {
                 String port = param(query, "port");
                 String mode = param(query, "mode");
                 String fps = param(query, "fps");
-                String res = host.applyConfig(cam, preset, quality, port, mode, fps);
+                String rot = param(query, "rot");
+                String res = host.applyConfig(cam, preset, quality, port, mode, fps, rot);
                 send(s, "application/json; charset=utf-8", res.getBytes("UTF-8"), true);
             } else {
                 send(s, "text/plain; charset=utf-8",

@@ -30,6 +30,10 @@ public class Config {
     public String mode() { return sp.getString("mode", "yuv"); }
     public void setMode(String m) { sp.edit().putString("mode", m).apply(); }
 
+    /** 画面方向：auto = 按传感器朝向自动；或 0/90/180/270 手选（顺时针） */
+    public String rotation() { return sp.getString("rotation", "auto"); }
+    public void setRotation(String r) { sp.edit().putString("rotation", r).apply(); }
+
     /** 帧率上限 */
     public int maxFps() { return sp.getInt("maxfps", 15); }
     public void setMaxFps(int f) { sp.edit().putInt("maxfps", f).apply(); }

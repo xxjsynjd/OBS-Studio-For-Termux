@@ -113,9 +113,9 @@ public class CameraServerService extends Service implements HttpServer.Host {
         DiagLog.log("启动采集 cam=" + cfg.cameraId() + " 请求 " + want[0] + "x" + want[1]
                 + " → 实际 " + size[0] + "x" + size[1]
                 + " 质量 " + cfg.quality() + " 模式 " + cfg.mode()
-                + " 帧率上限 " + cfg.maxFps());
+                + " 帧率上限 " + cfg.maxFps() + " 方向 " + cfg.rotation());
         camera.start(cfg.cameraId(), size[0], size[1], cfg.quality(),
-                cfg.mode(), cfg.maxFps(),
+                cfg.mode(), cfg.maxFps(), cfg.rotation(),
                 new CameraCore.Listener() {
                     @Override
                     public void onFrame(byte[] jpeg) {
@@ -242,6 +242,8 @@ public class CameraServerService extends Service implements HttpServer.Host {
                 + "\"jpegBytes\":" + (latest == null ? 0 : latest.length) + ","
                 + "\"mode\":\"" + cfg.mode() + "\","
                 + "\"maxfps\":" + cfg.maxFps() + ","
+                + "\"rotation\":\"" + cfg.rotation() + "\","
+                + "\"appliedRotation\":" + camera.getRotation() + ","
                 + "\"presets\":[\"480p\",\"720p\",\"1080p\",\"max\"]"
                 + "}";
     }
@@ -253,9 +255,9 @@ public class CameraServerService extends Service implements HttpServer.Host {
 
     @Override
     public String applyConfig(String cam, String preset, String quality, String port,
-                              String mode, String fps) {
+                              String mode, String fps, String rot) {
         DiagLog.log("改配置 cam=" + cam + " preset=" + preset + " quality=" + quality
-                + " port=" + port + " mode=" + mode + " fps=" + fps);
+                + " port=" + port + " mode=" + mode + " fps=" + fps + " rot=" + rot);
         boolean needRestartCam = false;
         boolean needRestartHttp = false;
 
@@ -287,6 +289,10 @@ public class CameraServerService extends Service implements HttpServer.Host {
                 cfg.setMaxFps(f);
                 needRestartCam = true;
             }
+        }
+        if (rot != null && !rot.isEmpty() && !rot.equals(cfg.rotation())) {
+            cfg.setRotation(rot);
+            needRestartCam = true;
         }
         if (port != null && !port.isEmpty()) {
             int p = Integer.parseInt(port.trim());

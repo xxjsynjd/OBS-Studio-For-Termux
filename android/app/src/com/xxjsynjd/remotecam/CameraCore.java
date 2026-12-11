@@ -62,6 +62,9 @@ public class CameraCore {
     private ErrorListener errorListener;
 
     private String mode = MODE_YUV;
+    private String rotationCfg = "auto";
+    private int camId = 0;
+    private volatile int rotation = 0;
     private int jpegQuality = 80;
     private volatile long minIntervalMs = 66;
     private long lastEmitAt;
@@ -79,6 +82,7 @@ public class CameraCore {
     public int getFrameCount() { return frameCount; }
     public long getLastFrameAt() { return lastFrameAt; }
     public boolean isUserStopped() { return userStopped; }
+    public int getRotation() { return rotation; }
 
     public void setErrorListener(ErrorListener l) { errorListener = l; }
 
@@ -132,7 +136,8 @@ public class CameraCore {
         return out;
     }
 
-    public void start(int camId, int w, int h, int quality, String md, int maxFps, Listener l) {
+    public void start(int camId, int w, int h, int quality, String md, int maxFps,
+                      String rot, Listener l) {
         stopInternal();
         userStopped = false;
         listener = l;
@@ -142,6 +147,12 @@ public class CameraCore {
         minIntervalMs = (long) (1000.0 / maxFps);
         width = w;
         height = h;
+        this.camId = camId;
+        rotationCfg = rot == null ? "auto" : rot;
+        rotation = resolveRotation();
+        if (!MODE_YUV.equals(mode) && rotation != 0) {
+            Log.i(TAG, "JPEG 直出模式由 HAL 的 JPEG_ORIENTATION 负责旋转");
+        }
         lastEmitAt = 0;
         running = true;
 
@@ -205,6 +216,73 @@ public class CameraCore {
         }
     }
 
+    private int resolveRotation() {
+        if ("auto".equals(rotationCfg)) {
+            try {
+                CameraManager cm = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+                CameraCharacteristics ch =
+                        cm.getCameraCharacteristics(String.valueOf(camId));
+                Integer o = ch.get(CameraCharacteristics.SENSOR_ORIENTATION);
+                return o == null ? 0 : ((o % 360) + 360) % 360;
+            } catch (Throwable e) {
+                return 0;
+            }
+        }
+        try {
+            int v = Integer.parseInt(rotationCfg.trim());
+            return ((v % 360) + 360) % 360;
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    /** NV21 顺时针旋转，返回新缓冲（尺寸互换） */
+    private static byte[] rotateNV21(byte[] src, int w, int h, int deg) {
+        deg = ((deg % 360) + 360) % 360;
+        if (deg == 0) return src;
+
+        if (deg == 180) {
+            byte[] dst = new byte[src.length];
+            int ySize = w * h;
+            for (int i = 0; i < ySize; i++) dst[ySize - 1 - i] = src[i];
+            int pairs = (src.length - ySize) / 2;
+            for (int k = 0; k < pairs; k++) {
+                int sp = ySize + k * 2, dp = ySize + (pairs - 1 - k) * 2;
+                dst[dp] = src[sp];
+                dst[dp + 1] = src[sp + 1];
+            }
+            return dst;
+        }
+
+        int dw = h, dh = w;
+        byte[] dst = new byte[src.length];
+
+        for (int y = 0; y < h; y++) {
+            int rowS = y * w;
+            for (int x = 0; x < w; x++) {
+                int dx, dy;
+                if (deg == 90) { dx = h - 1 - y; dy = x; }
+                else           { dx = y; dy = w - 1 - x; }
+                dst[dy * dw + dx] = src[rowS + x];
+            }
+        }
+
+        int uw = w / 2, uh = h / 2, duw = dw / 2;
+        int sUv = w * h, dUv = dw * dh;
+        for (int y = 0; y < uh; y++) {
+            for (int x = 0; x < uw; x++) {
+                int sp = sUv + (y * uw + x) * 2;
+                int dx, dy;
+                if (deg == 90) { dx = uh - 1 - y; dy = x; }
+                else           { dx = y; dy = uw - 1 - x; }
+                int dp = dUv + (dy * duw + dx) * 2;
+                dst[dp] = src[sp];
+                dst[dp + 1] = src[sp + 1];
+            }
+        }
+        return dst;
+    }
+
     private static String errName(int e) {
         switch (e) {
             case 1: return "CAMERA_IN_USE 被占用";
@@ -257,9 +335,15 @@ public class CameraCore {
             }
         }
 
-        YuvImage yuv = new YuvImage(nv21, ImageFormat.NV21, w, h, null);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream(w * h / 4);
-        yuv.compressToJpeg(new Rect(0, 0, w, h), jpegQuality, bos);
+        int ow = w, oh = h;
+        if (rotation != 0) {
+            nv21 = rotateNV21(nv21, w, h, rotation);
+            if (rotation % 180 != 0) { ow = h; oh = w; }
+        }
+
+        YuvImage yuv = new YuvImage(nv21, ImageFormat.NV21, ow, oh, null);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(ow * oh / 4);
+        yuv.compressToJpeg(new Rect(0, 0, ow, oh), jpegQuality, bos);
         return bos.toByteArray();
     }
 
@@ -290,6 +374,7 @@ public class CameraCore {
                                         CaptureRequest.CONTROL_AE_MODE_ON);
                                 if (!MODE_YUV.equals(mode)) {
                                     b.set(CaptureRequest.JPEG_QUALITY, (byte) jpegQuality);
+                                    b.set(CaptureRequest.JPEG_ORIENTATION, rotation);
                                 }
                                 request = b.build();
                                 s.setRepeatingRequest(request, captureCallback, handler);
