@@ -53,6 +53,8 @@ tar xzf source/obs-studio-33.0.3-termux-已打补丁源码.tar.gz
 
 ## 远端摄像头（多机位）
 
+> 这套（Android 服务端 + OBS 取流插件）已经独立成仓库：[xxjsynjd/CamStream](https://github.com/xxjsynjd/CamStream)，本仓库只作归档。
+
 手机装个服务端 App（或直接用仓库里的 `server/termux-mjpeg-server.py`），平板上的 OBS 加一个「远端摄像头（网络取流）」源，地址填服务端即可。
 
 | 服务端 | 填进 OBS 的地址 | 说明 |
