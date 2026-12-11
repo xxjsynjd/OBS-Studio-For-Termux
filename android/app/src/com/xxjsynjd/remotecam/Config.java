@@ -26,6 +26,14 @@ public class Config {
     public int quality() { return sp.getInt("quality", 80); }
     public void setQuality(int q) { sp.edit().putInt("quality", q).apply(); }
 
+    /** yuv = App 内压 JPEG（稳）；jpeg = HAL 直出（部分机型会崩） */
+    public String mode() { return sp.getString("mode", "yuv"); }
+    public void setMode(String m) { sp.edit().putString("mode", m).apply(); }
+
+    /** 帧率上限 */
+    public int maxFps() { return sp.getInt("maxfps", 15); }
+    public void setMaxFps(int f) { sp.edit().putInt("maxfps", f).apply(); }
+
     public static int[] presetSize(String preset) {
         if ("1080p".equals(preset)) return new int[]{1920, 1080};
         if ("480p".equals(preset)) return new int[]{640, 480};

@@ -32,7 +32,9 @@ public class HttpServer {
         byte[] latestFrame();
         long frameSeq();
         String statusJson();
-        String applyConfig(String cam, String preset, String quality, String port);
+        String applyConfig(String cam, String preset, String quality, String port,
+                          String mode, String fps);
+        String logTail(int maxChars);
         Context context();
     }
 
@@ -131,12 +133,17 @@ public class HttpServer {
             } else if ("/api/status".equals(route)) {
                 send(s, "application/json; charset=utf-8",
                         host.statusJson().getBytes("UTF-8"), true);
+            } else if ("/api/log".equals(route)) {
+                send(s, "text/plain; charset=utf-8",
+                        host.logTail(24000).getBytes("UTF-8"), true);
             } else if ("/api/config".equals(route)) {
                 String cam = param(query, "cam");
                 String preset = param(query, "preset");
                 String quality = param(query, "quality");
                 String port = param(query, "port");
-                String res = host.applyConfig(cam, preset, quality, port);
+                String mode = param(query, "mode");
+                String fps = param(query, "fps");
+                String res = host.applyConfig(cam, preset, quality, port, mode, fps);
                 send(s, "application/json; charset=utf-8", res.getBytes("UTF-8"), true);
             } else {
                 send(s, "text/plain; charset=utf-8",

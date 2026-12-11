@@ -93,6 +93,23 @@
         <input id="quality" type="number" min="30" max="100" step="5" style="width:90px">
       </div>
       <div class="row">
+        <label>采集模式</label>
+        <select id="mode">
+          <option value="yuv">YUV 转码（稳，推荐）</option>
+          <option value="jpeg">HAL 直出 JPEG（快，部分机型会崩）</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>帧率上限</label>
+        <select id="maxfps">
+          <option value="5">5 fps</option>
+          <option value="10">10 fps</option>
+          <option value="15">15 fps</option>
+          <option value="20">20 fps</option>
+          <option value="30">30 fps</option>
+        </select>
+      </div>
+      <div class="row">
         <label>端口</label>
         <input id="port" type="number" min="1024" max="65535" style="width:100px">
       </div>
@@ -100,7 +117,7 @@
         <button onclick="applyCfg()">应用</button>
         <button onclick="refresh()" style="background:#21262d">刷新</button>
       </div>
-      <p class="muted" style="margin-bottom:0">改摄像头 / 分辨率 / 质量会重启采集，画面会黑一下，属正常。</p>
+      <p class="muted" style="margin-bottom:0">改摄像头 / 分辨率 / 质量 / 模式 / 帧率会重启采集，画面会黑一下，属正常。</p>
     </div>
 
     <div class="card">
@@ -143,6 +160,8 @@ async function refresh(){
       document.getElementById("preset").value = j.preset;
       document.getElementById("quality").value = j.quality;
       document.getElementById("port").value = j.port;
+      document.getElementById("mode").value = j.mode || "yuv";
+      document.getElementById("maxfps").value = String(j.maxfps || 15);
       cfgLoaded = true;
     }
   }catch(e){
@@ -155,6 +174,8 @@ async function applyCfg(){
     cam: document.getElementById("cam").value,
     preset: document.getElementById("preset").value,
     quality: document.getElementById("quality").value,
+    mode: document.getElementById("mode").value,
+    fps: document.getElementById("maxfps").value,
     port: document.getElementById("port").value
   });
   await fetch("/api/config?" + q.toString(), {cache:"no-store"});

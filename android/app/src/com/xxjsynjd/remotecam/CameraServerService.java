@@ -10,7 +10,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.util.Log;
+
 
 /** 常驻服务：摄像头采集 + HTTP 服务端，关掉界面也继续跑 */
 public class CameraServerService extends Service implements HttpServer.Host {
@@ -19,15 +21,25 @@ public class CameraServerService extends Service implements HttpServer.Host {
     private static final String CHANNEL = "camstream";
     private static final int NOTI_ID = 1001;
 
+    /** 多久没新帧就判定卡死并重开采集 */
+    private static final long STALL_MS = 6000;
+
     public static volatile boolean running = false;
 
     private CameraCore camera;
     private HttpServer http;
     private Config cfg;
+    private PowerManager.WakeLock wakeLock;
+    private Thread watchdog;
+    private volatile boolean watchRun;
 
     private volatile byte[] latest;
     private volatile long seq;
     private volatile long startedAt;
+    private volatile long lastRestartAt;
+    private volatile int consecutiveErrors;
+    private volatile boolean stopping;
+
 
     @Override
     public void onCreate() {
@@ -35,11 +47,16 @@ public class CameraServerService extends Service implements HttpServer.Host {
         cfg = new Config(this);
         camera = new CameraCore(this);
         http = new HttpServer(this);
+        DiagLog.init(this);
+        DiagLog.log("服务创建");
     }
+
+    // ---------------- 生命周期 ----------------
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && "stop".equals(intent.getAction())) {
+            DiagLog.log("收到停止指令");
             stopEverything();
             stopSelf();
             return START_NOT_STICKY;
@@ -52,40 +69,114 @@ public class CameraServerService extends Service implements HttpServer.Host {
         createChannel();
         startForeground(NOTI_ID, buildNotification("正在启动…"));
 
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CamStream:camera");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire();
+        }
+
+        stopping = false;
+        consecutiveErrors = 0;
         startedAt = System.currentTimeMillis();
         http.start(cfg.port());
+        DiagLog.log("HTTP 服务启动 port=" + cfg.port() + " ip=" + HttpServer.localIp());
+
+        camera.setErrorListener(new CameraCore.ErrorListener() {
+            @Override
+            public void onCameraError(final String reason) {
+                consecutiveErrors++;
+                long delay = Math.min(15000, 1000L * (1L << Math.min(4, consecutiveErrors - 1)));
+                DiagLog.log("采集层报错：" + reason + "，第 " + consecutiveErrors
+                        + " 次，等 " + delay + "ms 后重开");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try { Thread.sleep(delay); } catch (Exception ignored) {}
+                        if (running && !stopping) restartCamera("错误恢复");
+                    }
+                }).start();
+            }
+        });
+
         startCamera();
 
         running = true;
+        startWatchdog();
         startForeground(NOTI_ID, buildNotification(
                 "已启动 · http://" + HttpServer.localIp() + ":" + cfg.port()));
     }
 
     private void startCamera() {
         int[] want = Config.presetSize(cfg.preset());
-        int[] size = CameraCore.pickSize(this, cfg.cameraId(), want[0], want[1]);
+        int[] size = CameraCore.pickSize(this, cfg.cameraId(), want[0], want[1], cfg.mode());
+        DiagLog.log("启动采集 cam=" + cfg.cameraId() + " 请求 " + want[0] + "x" + want[1]
+                + " → 实际 " + size[0] + "x" + size[1]
+                + " 质量 " + cfg.quality() + " 模式 " + cfg.mode()
+                + " 帧率上限 " + cfg.maxFps());
         camera.start(cfg.cameraId(), size[0], size[1], cfg.quality(),
+                cfg.mode(), cfg.maxFps(),
                 new CameraCore.Listener() {
                     @Override
                     public void onFrame(byte[] jpeg) {
                         latest = jpeg;
                         seq++;
+                        if (consecutiveErrors != 0) {
+                            consecutiveErrors = 0;
+                            DiagLog.log("已恢复正常出帧");
+                        }
                     }
                 });
-        Log.i(TAG, "摄像头启动 cam=" + cfg.cameraId()
-                + " " + size[0] + "x" + size[1]);
+    }
+
+    private synchronized void restartCamera(String why) {
+        if (!running) return;
+        long now = System.currentTimeMillis();
+        if (now - lastRestartAt < 1500) return;   // 防抖
+        lastRestartAt = now;
+        DiagLog.log("重启采集： " + why);
+        try { camera.stop(); } catch (Exception ignored) {}
+        latest = null;
+        startCamera();
+    }
+
+    private void startWatchdog() {
+        watchRun = true;
+        watchdog = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (watchRun) {
+                    try {
+                        Thread.sleep(2000);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                    if (!running || stopping || camera.isUserStopped()) continue;
+                    long last = camera.getLastFrameAt();
+                    long idle = System.currentTimeMillis() - Math.max(last, startedAt);
+                    if (idle > STALL_MS && consecutiveErrors == 0) {
+                        DiagLog.log("看门狗：已 " + (idle / 1000) + " 秒无新帧，重开采集");
+                        restartCamera("无帧超时");
+                    }
+                }
+            }
+        }, "watchdog");
+        watchdog.start();
     }
 
     private void stopEverything() {
+        if (stopping) return;
+        stopping = true;
         running = false;
+        watchRun = false;
         try { camera.stop(); } catch (Exception ignored) {}
         try { http.stop(); } catch (Exception ignored) {}
-        latest = null;
-        if (Build.VERSION.SDK_INT >= 24) {
-            stopForeground(true);
-        } else {
-            stopForeground(true);
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try { wakeLock.release(); } catch (Exception ignored) {}
         }
+        latest = null;
+        DiagLog.log("服务停止");
+        stopForeground(true);
     }
 
     @Override
@@ -110,29 +201,6 @@ public class CameraServerService extends Service implements HttpServer.Host {
     @Override
     public Context context() { return this; }
 
-    @Override
-    public String statusJson() {
-        long up = (System.currentTimeMillis() - startedAt) / 1000;
-        int w = camera.getWidth(), h = camera.getHeight();
-        int fps = computeFps();
-        return "{"
-                + "\"running\":" + running + ","
-                + "\"camera\":" + cfg.cameraId() + ","
-                + "\"preset\":\"" + cfg.preset() + "\","
-                + "\"quality\":" + cfg.quality() + ","
-                + "\"width\":" + w + ","
-                + "\"height\":" + h + ","
-                + "\"fps\":" + fps + ","
-                + "\"clients\":" + http.clientCount() + ","
-                + "\"frames\":" + camera.getFrameCount() + ","
-                + "\"uptime\":" + up + ","
-                + "\"port\":" + cfg.port() + ","
-                + "\"ip\":\"" + HttpServer.localIp() + "\","
-                + "\"jpegBytes\":" + (latest == null ? 0 : latest.length) + ","
-                + "\"presets\":[\"480p\",\"720p\",\"1080p\",\"max\"]"
-                + "}";
-    }
-
     private long fpsMarkAt = 0;
     private int fpsMarkCount = 0;
     private volatile int fpsValue = 0;
@@ -155,7 +223,39 @@ public class CameraServerService extends Service implements HttpServer.Host {
     }
 
     @Override
-    public String applyConfig(String cam, String preset, String quality, String port) {
+    public String statusJson() {
+        long up = (System.currentTimeMillis() - startedAt) / 1000;
+        int w = camera.getWidth(), h = camera.getHeight();
+        return "{"
+                + "\"running\":" + running + ","
+                + "\"camera\":" + cfg.cameraId() + ","
+                + "\"preset\":\"" + cfg.preset() + "\","
+                + "\"quality\":" + cfg.quality() + ","
+                + "\"width\":" + w + ","
+                + "\"height\":" + h + ","
+                + "\"fps\":" + computeFps() + ","
+                + "\"clients\":" + http.clientCount() + ","
+                + "\"frames\":" + camera.getFrameCount() + ","
+                + "\"uptime\":" + up + ","
+                + "\"port\":" + cfg.port() + ","
+                + "\"ip\":\"" + HttpServer.localIp() + "\","
+                + "\"jpegBytes\":" + (latest == null ? 0 : latest.length) + ","
+                + "\"mode\":\"" + cfg.mode() + "\","
+                + "\"maxfps\":" + cfg.maxFps() + ","
+                + "\"presets\":[\"480p\",\"720p\",\"1080p\",\"max\"]"
+                + "}";
+    }
+
+    @Override
+    public String logTail(int maxChars) {
+        return "日志文件：" + DiagLog.path() + "\n\n" + DiagLog.tail(maxChars);
+    }
+
+    @Override
+    public String applyConfig(String cam, String preset, String quality, String port,
+                              String mode, String fps) {
+        DiagLog.log("改配置 cam=" + cam + " preset=" + preset + " quality=" + quality
+                + " port=" + port + " mode=" + mode + " fps=" + fps);
         boolean needRestartCam = false;
         boolean needRestartHttp = false;
 
@@ -177,6 +277,17 @@ public class CameraServerService extends Service implements HttpServer.Host {
                 needRestartCam = true;
             }
         }
+        if (mode != null && !mode.isEmpty() && !mode.equals(cfg.mode())) {
+            cfg.setMode(mode);
+            needRestartCam = true;
+        }
+        if (fps != null && !fps.isEmpty()) {
+            int f = Integer.parseInt(fps.trim());
+            if (f >= 1 && f <= 60 && f != cfg.maxFps()) {
+                cfg.setMaxFps(f);
+                needRestartCam = true;
+            }
+        }
         if (port != null && !port.isEmpty()) {
             int p = Integer.parseInt(port.trim());
             if (p > 0 && p < 65536 && p != cfg.port()) {
@@ -192,6 +303,7 @@ public class CameraServerService extends Service implements HttpServer.Host {
         if (needRestartHttp) {
             http.stop();
             http.start(cfg.port());
+            DiagLog.log("HTTP 服务改端口 → " + cfg.port());
         }
 
         return "{\"ok\":true,\"camera\":" + cfg.cameraId()

@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -24,6 +26,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         cfg = new Config(this);
+        DiagLog.init(this);
+        DiagLog.log("界面打开");
 
         int pad = (int) (getResources().getDisplayMetrics().density * 16);
 
@@ -85,9 +89,42 @@ public class MainActivity extends Activity {
         });
         root.addView(open);
 
+        final TextView sdStatus = new TextView(this);
+        sdStatus.setTextColor(Color.parseColor("#F0B429"));
+        sdStatus.setTextSize(12);
+        sdStatus.setPadding(0, pad / 2, 0, pad / 2);
+        sdStatusView = sdStatus;
+        root.addView(sdStatus);
+
+        Button sdBtn = new Button(this);
+        sdBtn.setText("授权写入 SD 卡");
+        sdBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        Intent i = new Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                    } catch (Exception e) {
+                        startActivity(new Intent(
+                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    }
+                } else {
+                    Toast.makeText(MainActivity.this,
+                            "该版本系统不需要单独授权，日志已在 /sdcard/CamStream/",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        root.addView(sdBtn);
+
         TextView hint = new TextView(this);
         hint.setText("\n管理界面里可以改分辨率、切前后摄、看实时帧率和在线客户端；"
-                + "参数改完立刻生效，不用重启。");
+                + "参数改完立刻生效，不用重启。"
+                + "\n日志与崩溃堆栈会写到 /sdcard/CamStream/camstream.log，"
+                + "没授权时退回应用目录。");
         hint.setTextColor(Color.parseColor("#6B7280"));
         hint.setTextSize(12);
         root.addView(hint);
@@ -137,6 +174,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        DiagLog.init(this);
         updateUi();
+        TextView sd = sdStatusView;
+        if (sd != null) {
+            boolean ok = DiagLog.canWriteSd();
+            sd.setText((ok ? "● SD 卡可写：" : "○ 未授权 SD 卡，日志现在写 ")
+                    + DiagLog.path());
+            sd.setTextColor(Color.parseColor(ok ? "#6EE7A8" : "#F0B429"));
+        }
     }
+
+    private TextView sdStatusView;
 }
