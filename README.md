@@ -21,7 +21,7 @@ Termux 官方源里的 `obs-studio` 是给 x86-64 编的，在 ARM 设备上直�
 | `termux-camera` | `termux_camera_source` | 后台线程按 fps 调 `termux-camera-photo` 落 JPEG，libjpeg 按 1/4 DCT 解码，转 BGRA 后 `obs_source_output_video`。带全黑帧过滤（无预览连续拍照时传感器会偶发黑帧） |
 | `termux-mic` | `termux_mic_source` | 分段调 `termux-microphone-record` 录 m4a，ffmpeg 解成 s16le 48k 双声道送入 OBS |
 | `pulse-system-audio` | `pulse_system_audio_source` | `parec --device=OpenSL_ES_sink.monitor` 读系统播放的混音（内录），s16 转 float planar |
-| `remote-camera` | `remote_camera_source` | **网络取流**：手机当服务端推 JPEG，OBS 当客户端拉流。支持 MJPEG over HTTP 与裸 TCP（`[4字节长度][JPEG]`） |
+| `remote-camera` | `remote_camera_source` | **网络取流**：手机当服务端推 JPEG，OBS 当客户端拉流。支持 MJPEG over HTTP 与裸 TCP（`[4字节长度][JPEG]`）。配套手机端 App 见 `android/` |
 
 三个插件都注册成 core module，随主包装在 `lib/obs-modules/core/`。
 
@@ -32,7 +32,8 @@ plugins/            四个自建插件的源码（整目录丢进 obs-studio/plu
 server/             Termux 端 MJPEG 服务端脚本（给远端摄像头当服务端用）
 patches/            10 个 unified diff，对 OBS 33.0.3 打
 packaging/          DEBIAN/control 与打包脚本
-dist/               编译好的 deb（主程序、freeze 滤镜、4 个自建依赖）
+dist/               编译好的 deb 与 CamStream APK
+android/            手机端服务端 App 工程（Camera2 + 内置 HTTP 管理面）
 dist/extras/        依赖表里的归档件（libva、pciutils 留档、control 原文、README）
 source/             整棵已打补丁的 obs-studio 源码（tar.gz，16M，不含 .git）
 build-notes/        最后一次安装日志、CMake 关键配置快照
@@ -66,6 +67,31 @@ pkg install python termux-api
 python server/termux-mjpeg-server.py            # 后摄，8080 端口
 CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 ```
+
+## 手机端 App（CamStream）
+
+`android/` 是一套不依赖 gradle 的 Android 工程，用 Camera2 + `ImageReader(JPEG)` 持续出帧，内置 HTTP 服务端托管数据面和管理面。
+
+装 `dist/CamStream-1.0.apk`，打开授权相机，点「启动服务」，屏幕会直接给两个地址：
+
+| 用途 | 地址 |
+|---|---|
+| OBS 拉流 | `http://<手机IP>:8080/video` |
+| 管理界面 | `http://<手机IP>:8080/`（手机浏览器或电脑都能开） |
+
+管理界面里能改：摄像头（前/后）、分辨率（480p/720p/1080p/最高）、JPEG 质量、端口。改完立刻生效，采集会重启一下。状态区显示实时帧率、分辨率、在线客户端数、单帧大小、运行时长。
+
+预览、状态、改参数全走同一端口：`/video` 是 MJPEG，`/api/status` 是状态 JSON，`/api/config` 改参数，`/snapshot` 单张快照。
+
+自己重新打包（需要 JDK 17 + Android SDK 34）：
+
+```bash
+cd android
+JAVA_HOME=~/jdk17 ANDROID_HOME=~/android-sdk bash build.sh
+# 产出 out/CamStream-1.0.apk
+```
+
+打包走 aapt2 → javac → d8 → zipalign → apksigner 五步，不碰 gradle，也不用联网拉依赖。
 
 ## 快速安装（只想用的话）
 

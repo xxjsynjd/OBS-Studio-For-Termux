@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CamStream 控制台</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#232a35; --txt:#e6edf3;
+    --dim:#8b949e; --ok:#3fb950; --accent:#2f81f7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:14px/1.6 -apple-system,"Noto Sans SC",system-ui,sans-serif}
+  header{padding:18px 22px;border-bottom:1px solid var(--line);
+         display:flex;align-items:center;gap:12px}
+  header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.5px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .wrap{padding:20px 22px;display:grid;grid-template-columns:1.4fr 1fr;gap:18px}
+  @media(max-width:820px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{font-size:13px;color:var(--dim);margin:0 0 12px;font-weight:500;
+           text-transform:uppercase;letter-spacing:.8px}
+  .preview{width:100%;border-radius:8px;background:#000;display:block;min-height:180px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .stat{background:#0f141b;border:1px solid var(--line);border-radius:10px;padding:12px}
+  .stat .k{color:var(--dim);font-size:12px}
+  .stat .v{font-size:20px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+  .row{display:flex;align-items:center;justify-content:space-between;
+       padding:10px 0;border-bottom:1px dashed var(--line)}
+  .row:last-child{border-bottom:none}
+  label{color:var(--dim)}
+  select,input{background:#0f141b;color:var(--txt);border:1px solid var(--line);
+               border-radius:8px;padding:7px 10px;font-size:13px;min-width:120px}
+  button{background:var(--accent);color:#fff;border:none;border-radius:8px;
+         padding:9px 16px;font-size:13px;cursor:pointer}
+  button:active{opacity:.85}
+  .url{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#79c0ff;
+       word-break:break-all;background:#0f141b;border:1px solid var(--line);
+       border-radius:8px;padding:8px 10px;margin-top:6px}
+  .muted{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>CamStream 控制台</h1>
+  <span class="muted" id="hdr">连接中…</span>
+</header>
+
+<div class="wrap">
+  <div>
+    <div class="card" style="margin-bottom:18px">
+      <h2>实时画面</h2>
+      <img class="preview" id="preview" alt="等待画面">
+    </div>
+
+    <div class="card">
+      <h2>运行状态</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">帧率</div><div class="v" id="fps">–</div></div>
+        <div class="stat"><div class="k">分辨率</div><div class="v" id="res">–</div></div>
+        <div class="stat"><div class="k">在线客户端</div><div class="v" id="clients">–</div></div>
+        <div class="stat"><div class="k">已出帧</div><div class="v" id="frames">–</div></div>
+        <div class="stat"><div class="k">单帧大小</div><div class="v" id="size">–</div></div>
+        <div class="stat"><div class="k">运行时长</div><div class="v" id="uptime">–</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom:18px">
+      <h2>画面参数</h2>
+      <div class="row">
+        <label>摄像头</label>
+        <select id="cam">
+          <option value="0">后摄（id 0）</option>
+          <option value="1">前摄（id 1）</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>分辨率</label>
+        <select id="preset">
+          <option value="480p">480p</option>
+          <option value="720p">720p</option>
+          <option value="1080p">1080p</option>
+          <option value="max">最高</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>JPEG 质量</label>
+        <input id="quality" type="number" min="30" max="100" step="5" style="width:90px">
+      </div>
+      <div class="row">
+        <label>端口</label>
+        <input id="port" type="number" min="1024" max="65535" style="width:100px">
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px">
+        <button onclick="applyCfg()">应用</button>
+        <button onclick="refresh()" style="background:#21262d">刷新</button>
+      </div>
+      <p class="muted" style="margin-bottom:0">改摄像头 / 分辨率 / 质量会重启采集，画面会黑一下，属正常。</p>
+    </div>
+
+    <div class="card">
+      <h2>接入地址</h2>
+      <div class="muted">OBS → 添加源 → 远端摄像头（网络取流）</div>
+      <div class="url" id="obsUrl">–</div>
+      <div class="muted" style="margin-top:10px">单张快照（调试用）</div>
+      <div class="url" id="snapUrl">–</div>
+    </div>
+  </div>
+</div>
+
+<script>
+let cfgLoaded = false;
+
+function fmtUp(s){
+  s = s|0;
+  const h = (s/3600)|0, m = ((s%3600)/60)|0, ss = s%60;
+  return (h? h+":" : "") + String(m).padStart(2,"0") + ":" + String(ss).padStart(2,"0");
+}
+
+async function refresh(){
+  try{
+    const r = await fetch("/api/status", {cache:"no-store"});
+    const j = await r.json();
+    document.getElementById("dot").className = "dot" + (j.running? " on":"");
+    document.getElementById("hdr").textContent =
+      j.running ? ("运行中 · " + j.ip + ":" + j.port) : "未运行";
+    document.getElementById("fps").textContent = j.fps + " fps";
+    document.getElementById("res").textContent = j.width + "×" + j.height;
+    document.getElementById("clients").textContent = j.clients;
+    document.getElementById("frames").textContent = j.frames;
+    document.getElementById("size").textContent = (j.jpegBytes/1024).toFixed(0) + " KB";
+    document.getElementById("uptime").textContent = fmtUp(j.uptime);
+    document.getElementById("obsUrl").textContent = "http://" + j.ip + ":" + j.port + "/video";
+    document.getElementById("snapUrl").textContent = "http://" + j.ip + ":" + j.port + "/snapshot";
+
+    if(!cfgLoaded){
+      document.getElementById("cam").value = String(j.camera);
+      document.getElementById("preset").value = j.preset;
+      document.getElementById("quality").value = j.quality;
+      document.getElementById("port").value = j.port;
+      cfgLoaded = true;
+    }
+  }catch(e){
+    document.getElementById("hdr").textContent = "服务无响应";
+  }
+}
+
+async function applyCfg(){
+  const q = new URLSearchParams({
+    cam: document.getElementById("cam").value,
+    preset: document.getElementById("preset").value,
+    quality: document.getElementById("quality").value,
+    port: document.getElementById("port").value
+  });
+  await fetch("/api/config?" + q.toString(), {cache:"no-store"});
+  cfgLoaded = false;
+  setTimeout(()=>{ document.getElementById("preview").src = "/video?t=" + Date.now(); }, 800);
+  setTimeout(refresh, 1000);
+}
+
+document.getElementById("preview").src = "/video?t=" + Date.now();
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
