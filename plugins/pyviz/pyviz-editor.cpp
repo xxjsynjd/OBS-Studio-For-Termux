@@ -517,7 +517,7 @@ public:
 
 	LayoutDialog(obs_source_t *s) : src(s)
 	{
-		setWindowTitle(QString::fromUtf8("编辑界面布局"));
+		setWindowTitle(QString::fromUtf8("界面编辑器"));
 		resize(980, 620);
 		if (qApp) setStyleSheet(qApp->styleSheet());
 
