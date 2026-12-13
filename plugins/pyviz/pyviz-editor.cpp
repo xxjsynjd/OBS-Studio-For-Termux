@@ -162,6 +162,7 @@ public:
 
 	std::function<void(int, QPoint)> onCtx;
 	int rot[MAX_MODS] = {};
+	int mlayer[MAX_MODS] = {};   /* 模块叠放次序，默认 = 索引 */
 	float crop[MAX_MODS][4] = {};
 
 	Canvas(obs_source_t *s, QWidget *parent = nullptr) : QWidget(parent), src(s)
@@ -188,6 +189,11 @@ public:
 				char rk[64];
 				snprintf(rk, sizeof rk, "rect_%s_%d", MODS[i].id, r);
 				rc[i][r] = (float)obs_data_get_double(st, rk);
+			}
+		 {
+				char lk[64];
+				snprintf(lk, sizeof lk, "layer_%s", MODS[i].id);
+				mlayer[i] = (int)obs_data_get_int(st, lk);
 			}
 			if (rc[i][2] <= 0.0f || rc[i][3] <= 0.0f) {
 				for (int q = 0; q < 4; q++) rc[i][q] = DEF_RECT[i][q];
@@ -235,6 +241,8 @@ public:
 			obs_data_set_bool(st, k, on[i]);
 			snprintf(k, sizeof k, "rot_%s", MODS[i].id);
 			obs_data_set_int(st, k, rot[i]);
+			snprintf(k, sizeof k, "layer_%s", MODS[i].id);
+			obs_data_set_int(st, k, mlayer[i]);
 			for (int c = 0; c < 4; c++) {
 				snprintf(k, sizeof k, "crop_%s_%d", MODS[i].id, c);
 				obs_data_set_double(st, k, crop[i][c]);
@@ -280,7 +288,15 @@ protected:
 		pr.setPen(QColor(90, 100, 120));
 		pr.drawRect(b.adjusted(0, 0, -1, -1));
 
-		for (int i = 0; i < MAX_MODS; i++) {
+		int ord[MAX_MODS];
+		for (int i = 0; i < MAX_MODS; i++) ord[i] = i;
+		for (int i = 1; i < MAX_MODS; i++) {
+			int v = ord[i], j = i - 1;
+			while (j >= 0 && mlayer[ord[j]] > mlayer[v]) { ord[j + 1] = ord[j]; j--; }
+			ord[j + 1] = v;
+		}
+		for (int oi = 0; oi < MAX_MODS; oi++) {
+			int i = ord[oi];
 			if (!on[i]) continue;
 			QRect r = modRect(i);
 			r = r.intersected(b);
@@ -602,6 +618,33 @@ public:
 				editParam(idx, q, key);
 			});
 		}
+		QAction *lay = menu.addAction(QString::fromUtf8("层级：%1（点击修改）")
+						      .arg(canvas->mlayer[idx]));
+		connect(lay, &QAction::triggered, this, [this, idx]() { editLayer(idx); });
+		QMenu *lm = menu.addMenu(QString::fromUtf8("层级调整"));
+		const char *lops[4] = {"置顶", "上移一层", "下移一层", "置底"};
+		for (int q = 0; q < 4; q++) {
+			QAction *a = lm->addAction(QString::fromUtf8(lops[q]));
+			connect(a, &QAction::triggered, this, [this, idx, q]() {
+				int lo = 999, hi = -999;
+				for (int i = 0; i < MAX_MODS; i++) {
+					if (!canvas->on[i]) continue;
+					if (canvas->mlayer[i] < lo) lo = canvas->mlayer[i];
+					if (canvas->mlayer[i] > hi) hi = canvas->mlayer[i];
+				}
+				int nv = canvas->mlayer[idx];
+				if (q == 0) nv = (hi > -999 ? hi : 0) + 1;
+				else if (q == 3) nv = (lo < 999 ? lo : 0) - 1;
+				else if (q == 1) nv = nv + 1;
+				else nv = nv - 1;
+				if (nv > 50) nv = 50;
+				if (nv < -50) nv = -50;
+				canvas->mlayer[idx] = nv;
+				canvas->update();
+				canvas->save();
+			});
+		}
+
 		QAction *geo = menu.addAction(QString::fromUtf8("位置与尺寸…"));
 		connect(geo, &QAction::triggered, this, [this, idx]() { editGeometry(idx); });
 		QAction *vis = menu.addAction(QString::fromUtf8("显示 / 隐藏该模块"));
@@ -662,6 +705,19 @@ public:
 		}
 		c->update();
 		c->save();
+	}
+
+	void editLayer(int idx)
+	{
+		bool ok = false;
+		int v = QInputDialog::getInt(this,
+			QString::fromUtf8("模块层级"),
+			QString::fromUtf8("层级（-50..50，越大越靠前；默认按模块顺序）"),
+			canvas->mlayer[idx], -50, 50, 1, &ok);
+		if (!ok) return;
+		canvas->mlayer[idx] = v;
+		canvas->update();
+		canvas->save();
 	}
 
 	void editGeometry(int idx)

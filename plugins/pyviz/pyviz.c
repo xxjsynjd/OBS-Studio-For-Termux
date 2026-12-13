@@ -260,6 +260,7 @@ struct pyviz_data {
 
 	bool mod_on[MAX_MODS];
 	int mod_rot[MAX_MODS];      /* 0=0° 1=90° 2=180° 3=270°（顺时针） */
+	int mod_layer[MAX_MODS];    /* 模块叠放次序：越大越前，默认按索引 */
 	float crop[MAX_MODS][4];    /* 裁剪比例：左/上/右/下，0~0.9 */
 	bool clip_on;               /* 当前模块是否裁剪 */
 	float clip[4];              /* 可见区 x,y,w,h（屏幕坐标） */
@@ -2676,7 +2677,19 @@ static void pyviz_render(void *data, gs_effect_t *effect)
 			obs_source_video_render(d->media);
 		}
 	}
-	for (int i = 0; i < MAX_MODS; i++) {
+	/* 模块叠放次序：按 mod_layer 升序（大的后画=更前），同层保持原索引 */
+	int ord[MAX_MODS];
+	for (int i = 0; i < MAX_MODS; i++) ord[i] = i;
+	for (int i = 1; i < MAX_MODS; i++) {
+		int v = ord[i], j = i - 1;
+		while (j >= 0 && d->mod_layer[ord[j]] > d->mod_layer[v]) {
+			ord[j + 1] = ord[j];
+			j--;
+		}
+		ord[j + 1] = v;
+	}
+	for (int oi = 0; oi < MAX_MODS; oi++) {
+		int i = ord[oi];
 		if (!d->mod_on[i]) continue;
 		float x = d->rect[i][0] * W, y = d->rect[i][1] * H;
 		float w = d->rect[i][2] * W, h = d->rect[i][3] * H;
@@ -2772,6 +2785,8 @@ static void pyviz_get_defaults(obs_data_t *s)
 		char k[64];
 		snprintf(k, sizeof k, "on_%s", MODS[i].id);
 		obs_data_set_default_bool(s, k, i < 2);
+		snprintf(k, sizeof k, "layer_%s", MODS[i].id);
+		obs_data_set_default_int(s, k, i);
 		for (int p = 0; p < MODS[i].nparams; p++) {
 			char pk[96];
 			snprintf(pk, sizeof pk, "%s_%s", MODS[i].id, MODS[i].params[p].key);
@@ -2837,6 +2852,8 @@ static void load_settings(struct pyviz_data *d, obs_data_t *s)
 		d->mod_on[i] = obs_data_get_bool(s, k);
 		snprintf(k, sizeof k, "rot_%s", MODS[i].id);
 		d->mod_rot[i] = (int)obs_data_get_int(s, k) & 3;
+		snprintf(k, sizeof k, "layer_%s", MODS[i].id);
+		d->mod_layer[i] = (int)obs_data_get_int(s, k);
 		for (int c = 0; c < 4; c++) {
 			char ck[64];
 			snprintf(ck, sizeof ck, "crop_%s_%d", MODS[i].id, c);
@@ -3237,6 +3254,15 @@ static obs_properties_t *pyviz_properties(void *data)
 		char k[64];
 		snprintf(k, sizeof k, "on_%s", MODS[i].id);
 		obs_properties_t *sub = obs_properties_create();
+		{
+			char lk[64];
+			snprintf(lk, sizeof lk, "layer_%s", MODS[i].id);
+			obs_property_t *pl = obs_properties_add_int(sub, lk,
+				"层级 layer（越大越前，可与其他模块/对象交叉）", -50, 50, 1);
+			obs_property_set_long_description(pl,
+				"13 个模块共用一套叠放次序：默认按模块顺序（VU→Vibration）；"
+				"改大就叠到别模块之上。spec3d 的对象层跟随本模块的层级。");
+		}
 		for (int q = 0; q < MODS[i].nparams; q++) {
 			char pk[96];
 			snprintf(pk, sizeof pk, "%s_%s", MODS[i].id,
