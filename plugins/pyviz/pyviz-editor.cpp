@@ -161,7 +161,7 @@ public:
 
 	Canvas(obs_source_t *s, QWidget *parent = nullptr) : QWidget(parent), src(s)
 	{
-		setMinimumSize(360, 220);
+		setMinimumSize(560, 320);
 		setMouseTracking(true);
 		load();
 	}
@@ -183,12 +183,35 @@ public:
 				char rk[64];
 				snprintf(rk, sizeof rk, "rect_%s_%d", MODS[i].id, r);
 				rc[i][r] = (float)obs_data_get_double(st, rk);
-			if (rc[i][2] <= 0.0f || rc[i][3] <= 0.0f)
+			}
+			if (rc[i][2] <= 0.0f || rc[i][3] <= 0.0f) {
 				for (int q = 0; q < 4; q++) rc[i][q] = DEF_RECT[i][q];
 			}
 		}
 		obs_data_release(st);
 		update();
+	}
+
+	/* 画布按 1920:1080 显示（letterbox），避免方块比例失真、拖动换算错位 */
+	QRect vp() const
+	{
+		int w = width(), h = height();
+		double ar = 1920.0 / 1080.0;
+		int vw = w, vh = (int)(w / ar);
+		if (vh > h) {
+			vh = h;
+			vw = (int)(h * ar);
+		}
+		return QRect((w - vw) / 2, (h - vh) / 2, vw, vh);
+	}
+
+	QRect modRect(int i) const
+	{
+		QRect b = vp();
+		return QRect(b.x() + (int)(rc[i][0] * b.width()),
+			     b.y() + (int)(rc[i][1] * b.height()),
+			     (int)(rc[i][2] * b.width()),
+			     (int)(rc[i][3] * b.height()));
 	}
 
 	float rcV(int i, int k) const { return rc[i][k]; }
@@ -231,8 +254,7 @@ public:
 	{
 		for (int i = MAX_MODS - 1; i >= 0; i--) {
 			if (!on[i]) continue;
-			QRect r((int)(rc[i][0] * width()), (int)(rc[i][1] * height()),
-				(int)(rc[i][2] * width()), (int)(rc[i][3] * height()));
+			QRect r = modRect(i);
 			if (r.contains(p)) return i;
 		}
 		return -1;
@@ -242,17 +264,21 @@ protected:
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter pr(this);
-		pr.fillRect(rect(), QColor(24, 26, 30));
+		pr.fillRect(rect(), QColor(12, 13, 17));
+		QRect b = vp();
+		pr.fillRect(b, QColor(24, 26, 30));
 		pr.setPen(QColor(60, 66, 76));
-		for (int y = 0; y < height(); y += 20)
-			pr.drawLine(0, y, width(), y);
-		for (int x = 0; x < width(); x += 20)
-			pr.drawLine(x, 0, x, height());
+		for (int y = b.top(); y <= b.bottom(); y += 20)
+			pr.drawLine(b.left(), y, b.right(), y);
+		for (int x = b.left(); x <= b.right(); x += 20)
+			pr.drawLine(x, b.top(), x, b.bottom());
+		pr.setPen(QColor(90, 100, 120));
+		pr.drawRect(b.adjusted(0, 0, -1, -1));
 
 		for (int i = 0; i < MAX_MODS; i++) {
 			if (!on[i]) continue;
-			QRect r((int)(rc[i][0] * width()), (int)(rc[i][1] * height()),
-				(int)(rc[i][2] * width()), (int)(rc[i][3] * height()));
+			QRect r = modRect(i);
+			r = r.intersected(b);
 			QColor c((int)(90 + i * 18), (int)(150 - i * 10), 220, 90);
 			pr.fillRect(r, c);
 			pr.setPen(QColor(230, 235, 245));
@@ -286,8 +312,7 @@ protected:
 	/* 像普通窗口一样：拖块内=移动，拖四个角/四条边=缩放 */
 	int edgeMode(QPoint p, int i)
 	{
-		QRect r((int)(rc[i][0] * width()), (int)(rc[i][1] * height()),
-			(int)(rc[i][2] * width()), (int)(rc[i][3] * height()));
+		QRect r = modRect(i);
 		const int cw = 18, ew = 7;
 		bool L = p.x() - r.left() <= ew;
 		bool R = r.right() - p.x() <= ew;
@@ -340,8 +365,9 @@ protected:
 			else unsetCursor();
 			return;
 		}
-		float dx = (float)(e->pos().x() - dragStart.x()) / width();
-		float dy = (float)(e->pos().y() - dragStart.y()) / height();
+		QRect b = vp();
+		float dx = (float)(e->pos().x() - dragStart.x()) / (float)(b.width() ? b.width() : 1);
+		float dy = (float)(e->pos().y() - dragStart.y()) / (float)(b.height() ? b.height() : 1);
 		float x = rc0[0], y = rc0[1], w = rc0[2], h = rc0[3];
 		switch (dragMode) {
 		case 2: w += dx; h += dy; break;
@@ -397,7 +423,7 @@ public:
 	LayoutDialog(obs_source_t *s) : src(s)
 	{
 		setWindowTitle(QString::fromUtf8("编辑界面布局"));
-		resize(760, 460);
+		resize(980, 620);
 		if (qApp) setStyleSheet(qApp->styleSheet());
 
 		auto *root = new QHBoxLayout(this);
