@@ -2850,6 +2850,22 @@ static uint32_t pyviz_height(void *data) { return ((struct pyviz_data *)data)->h
 
 static bool pyviz_layout_click(obs_properties_t *props, obs_property_t *prop, void *data);
 
+/* 参数键名是纯整数语义（柱数/频段/度/周期等），用数值框而不是滑条 */
+static bool pv_is_int_param(const char *k)
+{
+	static const char *ints[] = {
+		"bars", "rows", "bands", "fmin", "fmax", "db_min", "db_max",
+		"osc_period", "osc_angle", "pitch", "yaw_offset", "points",
+		"frame_ms", "window", "hold", "seg", "line_width", "font_size",
+		"size", "width", "height", "sub_max", "tweet_min", "radius",
+		"lowpass", "thickness", "release_ms", "peak_hold",
+	};
+	for (size_t i = 0; i < sizeof(ints) / sizeof(ints[0]); i++)
+		if (!strcmp(k, ints[i]))
+			return true;
+	return false;
+}
+
 static obs_properties_t *pyviz_properties(void *data)
 {
 	struct pyviz_data *d = (struct pyviz_data *)data;
@@ -2959,12 +2975,48 @@ static obs_properties_t *pyviz_properties(void *data)
 		obs_properties_t *sub = obs_properties_create();
 		for (int q = 0; q < MODS[i].nparams; q++) {
 			char pk[96];
-			snprintf(pk, sizeof pk, "%s_%s", MODS[i].id, MODS[i].params[q].key);
-			if (MODS[i].params[q].is_bool)
+			snprintf(pk, sizeof pk, "%s_%s", MODS[i].id,
+				 MODS[i].params[q].key);
+			if (MODS[i].params[q].is_bool) {
 				obs_properties_add_bool(sub, pk, MODS[i].params[q].label);
-			else
-				obs_properties_add_float_slider(sub, pk, MODS[i].params[q].label,
-					MODS[i].params[q].min, MODS[i].params[q].max, 0.1);
+				continue;
+			}
+			/* 枚举型参数用下拉菜单，别让用户去拖数字滑条 */
+			if (!strcmp(MODS[i].params[q].key, "gradient")) {
+				obs_property_t *pl = obs_properties_add_list(sub, pk,
+					"渐变类型（--gradient）", OBS_COMBO_TYPE_LIST,
+					OBS_COMBO_FORMAT_INT);
+				obs_property_list_add_int(pl, "角度 angular", 0);
+				obs_property_list_add_int(pl, "线性 linear", 1);
+				obs_property_list_add_int(pl, "径向 radial", 2);
+				obs_property_list_add_int(pl, "对称 reflected", 3);
+				obs_property_list_add_int(pl, "菱形 diamond", 4);
+				continue;
+			}
+			/* 纯整数参数用数值输入框（可精确键入，步进 1） */
+			if (pv_is_int_param(MODS[i].params[q].key)) {
+				if (MODS[i].params[q].min >= -99999.0 &&
+				    MODS[i].params[q].max <= 99999.0)
+					obs_properties_add_int(sub, pk,
+						MODS[i].params[q].label,
+						(int)MODS[i].params[q].min,
+						(int)MODS[i].params[q].max, 1);
+				else
+					obs_properties_add_int_slider(sub, pk,
+						MODS[i].params[q].label,
+						(int)MODS[i].params[q].min,
+						(int)MODS[i].params[q].max, 1);
+				continue;
+			}
+			{
+				double span = MODS[i].params[q].max -
+					      MODS[i].params[q].min;
+				double step = span > 50.0 ? 0.5 : 0.01;
+				obs_properties_add_float_slider(sub, pk,
+					MODS[i].params[q].label,
+					MODS[i].params[q].min,
+					MODS[i].params[q].max, step);
+			}
 		}
 		obs_properties_add_group(p, k, MODS[i].name, OBS_GROUP_CHECKABLE, sub);
 	}
