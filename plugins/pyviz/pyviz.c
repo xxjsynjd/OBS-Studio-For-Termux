@@ -171,6 +171,9 @@ struct pyviz_data {
 	float bands[BANDS];
 	int nb;                     /* 实际分带数（spec2d.bands） */
 	uint32_t sr;                /* 实际采样率（来自音频回调） */
+	int out_speakers;           /* 转发音频时用的声道布局（枚举值） */
+	int out_format;             /* 转发音频时用的采样格式（枚举值） */
+	uint32_t out_sr;
 	double mp[MAX_MODS][12];    /* 各模块脚本参数值 */
 	float wave[256];
 	int wave_n;
@@ -374,7 +377,37 @@ static void on_audio(void *param, obs_source_t *src, const struct audio_data *au
 {
 	struct pyviz_data *d = (struct pyviz_data *)param;
 	(void)src;
-	if (!d || muted || !audio || !audio->data[0]) return;
+	if (!d || !audio || !audio->data[0]) return;
+
+	/* 把内嵌媒体源解出的 PCM 转发给 pyviz 自身：
+	   这样混音器里就有"媒体源(高级)"的音频轨道，可单独调音量/静音/监听 */
+	if (d->source) {
+		if (d->out_sr == 0) {
+			audio_t *at0 = obs_get_audio();
+			const struct audio_output_info *ai0 =
+				at0 ? audio_output_get_info(at0) : NULL;
+			if (ai0) {
+				d->out_speakers = (int)ai0->speakers;
+				d->out_format = (int)ai0->format;
+				d->out_sr = ai0->samples_per_sec;
+			} else {
+				d->out_speakers = SPEAKERS_STEREO;
+				d->out_format = AUDIO_FORMAT_FLOAT_PLANAR;
+				d->out_sr = 48000;
+			}
+		}
+		struct obs_source_audio oa;
+		memset(&oa, 0, sizeof oa);
+		for (int pi = 0; pi < MAX_AV_PLANES; pi++)
+			oa.data[pi] = audio->data[pi];
+		oa.frames = audio->frames;
+		oa.timestamp = audio->timestamp;
+		oa.speakers = (enum speaker_layout)d->out_speakers;
+		oa.format = (enum audio_format)d->out_format;
+		oa.samples_per_sec = d->out_sr;
+		obs_source_output_audio(d->source, &oa);
+	}
+	if (muted) return;
 
 	pthread_mutex_lock(&d->lock);
 	if (!d->sr) {
@@ -1344,6 +1377,8 @@ static void *pyviz_create(obs_data_t *settings, obs_source_t *source)
 	d->source = source;
 	pthread_mutex_init(&d->lock, NULL);
 	load_settings(d, settings);
+	/* 音频轨道默认分配到 1 号轨，避免混音器里显示"未分配" */
+	obs_source_set_audio_mixers(source, 0x1);
 
 	d->media = obs_source_create_private("ffmpeg_source", "pyviz-内核媒体", NULL);
 	if (d->media) {
@@ -1479,8 +1514,8 @@ static bool pyviz_layout_click(obs_properties_t *props, obs_property_t *prop, vo
 struct obs_source_info pyviz_source = {
 	.id = PYVIZ_ID,
 	.type = OBS_SOURCE_TYPE_INPUT,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW | OBS_SOURCE_SRGB |
-			 OBS_SOURCE_CONTROLLABLE_MEDIA,
+	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_AUDIO | OBS_SOURCE_CUSTOM_DRAW |
+			 OBS_SOURCE_SRGB | OBS_SOURCE_CONTROLLABLE_MEDIA,
 	.get_name = pyviz_get_name,
 	.create = pyviz_create,
 	.destroy = pyviz_destroy,
