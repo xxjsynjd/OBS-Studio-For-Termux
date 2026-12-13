@@ -447,6 +447,15 @@ static void pyviz_get_defaults(obs_data_t *s)
 			obs_data_set_default_double(s, rk, DEF_RECT[i][r]);
 		}
 	}
+	/* 与 obs-ffmpeg-source.c 的 get_defaults 对齐，避免属性页读成 0 把参数拉到底 */
+	obs_data_set_default_bool(s, "hw_decode", true);
+	obs_data_set_default_int(s, "buffering_mb", 2);
+	obs_data_set_default_int(s, "speed_percent", 100);
+	obs_data_set_default_int(s, "reconnect_delay_sec", 10);
+	obs_data_set_default_string(s, "color_range", "auto");
+	obs_data_set_default_string(s, "ffmpeg_options", "");
+	obs_data_set_default_bool(s, "full_decode", false);
+	obs_data_set_default_bool(s, "linear_alpha", false);
 }
 
 static void load_settings(struct pyviz_data *d, obs_data_t *s)
@@ -610,7 +619,7 @@ static void *pyviz_create(obs_data_t *settings, obs_source_t *source)
 	pthread_mutex_init(&d->lock, NULL);
 	load_settings(d, settings);
 
-	d->media = obs_source_create("ffmpeg_source", "pyviz-内核媒体", NULL, NULL);
+	d->media = obs_source_create_private("ffmpeg_source", "pyviz-内核媒体", NULL);
 	if (d->media) {
 		obs_source_inc_showing(d->media);
 		obs_source_inc_active(d->media);
@@ -631,6 +640,13 @@ static void *pyviz_create(obs_data_t *settings, obs_source_t *source)
 static void pyviz_destroy(void *data)
 {
 	struct pyviz_data *d = (struct pyviz_data *)data;
+	if (d->media) {
+		obs_source_remove_audio_capture_callback(d->media, on_audio, d);
+		obs_source_dec_active(d->media);
+		obs_source_dec_showing(d->media);
+		obs_source_release(d->media);
+		d->media = NULL;
+	}
 	if (d->audio_src) {
 		obs_source_remove_audio_capture_callback(d->audio_src, on_audio, d);
 		obs_source_release(d->audio_src);

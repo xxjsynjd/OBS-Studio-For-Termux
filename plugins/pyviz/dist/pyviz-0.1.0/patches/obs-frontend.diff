@@ -1,0 +1,37 @@
+diff --git a/frontend/widgets/OBSBasic_SceneItems.cpp b/frontend/widgets/OBSBasic_SceneItems.cpp
+index 14229d5..88a404f 100644
+--- a/frontend/widgets/OBSBasic_SceneItems.cpp
++++ b/frontend/widgets/OBSBasic_SceneItems.cpp
+@@ -17,6 +17,7 @@
+     along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ ******************************************************************************/
+ 
++#include <dlfcn.h>
+ #include "OBSBasic.hpp"
+ #include "ColorSelect.hpp"
+ #include "OBSProjector.hpp"
+@@ -637,6 +638,24 @@ void OBSBasic::CreateSourcePopupMenu(int idx, bool preview)
+ 		popup.addMenu(previewProjectorSource);
+ 	}
+ 
++	/* pyviz：媒体源(高级) 的布局编辑器入口 */
++	if (sourceSelected) {
++		const char *sid = obs_source_get_id(source);
++		if (sid && strcmp(sid, "pyviz_source") == 0) {
++			QAction *pyvizLayout = popup.addAction(QString::fromUtf8("编辑界面布局..."));
++			connect(pyvizLayout, &QAction::triggered, this, [source]() {
++				typedef void (*LayoutFn)(obs_source_t *);
++				LayoutFn fn = (LayoutFn)dlsym(RTLD_DEFAULT, "pyviz_open_layout_editor");
++				if (fn) {
++					obs_source_t *s = obs_source_get_ref(source);
++					fn(s);
++					obs_source_release(s);
++				}
++			});
++			popup.addSeparator();
++		}
++	}
++
+ 	if (hasVideo) {
+ 		sourceProjector = new QMenu(QTStr("Projector.Open.Source"));
+ 		AddProjectorMenuMonitors(sourceProjector, this, &OBSBasic::OpenSourceProjector);

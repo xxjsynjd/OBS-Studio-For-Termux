@@ -33,8 +33,12 @@ mp_media 解码 → ffmpeg_source_get_audio() → obs_source_output_audio(s->sou
 只有媒体没开或加载失败时，才回退到"枚举一个带音频输出的源"兜底。
 
 - 视频画面：同一实例在 `pyviz_render()` 里先画，铺在可视化模块下层（可关）。
+- 该实例用 `obs_source_create_private()` 建，**不会**被写进场景集合、也不会出现在混音器（否则每次重启都会多出一个 `pyviz-内核媒体 2`）。
 - 首次渲染时补一次 `obs_source_media_restart()`，解决"创建后没 open、不出版面"。
-- 媒体参数（`hw_decode` / `buffering_mb` / `speed_percent` / `reconnect_delay_sec` /
+- `get_defaults()` 里把这些键的默认值也补上（与原版一致），避免属性页首次读成 0
+把 `buffering_mb` 压到 1、`speed_percent` 压到 10、`hw_decode` 变成关。
+
+媒体参数（`hw_decode` / `buffering_mb` / `speed_percent` / `reconnect_delay_sec` /
   `color_range` / `ffmpeg_options` 等）用 `obs_data_apply()` 整体透传给内嵌实例，
   默认值与原版 `get_defaults` 一致。
 
@@ -65,8 +69,12 @@ mp_media 解码 → ffmpeg_source_get_audio() → obs_source_output_audio(s->sou
 - 每个模块一个矩形，坐标归一化（0~1），可拖动位置。
 - **右下角 18px 为缩放手柄**：按住拖拽改宽高（相当于把模块当普通窗口拉大小），
   光标变 `SizeFDiagCursor`；拖别的区域是移动。
-- 右键菜单：脚本参数（数值/开关系项）+ `位置与尺寸…`（X/Y/宽/高 直接输数值）+
-  `显示 / 隐藏该模块` + `全部复位为默认`。
+- **像普通窗口一样**：拖块内 = 移动，拖四个角 / 四条边 = 缩放（光标随边角变化；
+  四角 18px、四边 7px 判定带宽；x/y/w/h 都做了越界钳制）。
+- 右键（画布上直接右键模块，或左侧列表项右键）：脚本参数（数值/开关系项）+
+  `位置与尺寸…`（X/Y/宽/高 精确输入）+ `显示 / 隐藏该模块` + `全部复位为默认`。
+- 拖完自动存盘：`save()` 里 `dlsym(RTLD_DEFAULT, "obs_frontend_save")`，有就立刻写场景集合，
+  所以拖完直接关 OBS 不会回退。
 - 皮肤跟随 OBS 当前主题：构造时 `setStyleSheet(qApp->styleSheet())`。
 - 勾选状态以 `obs_source_get_settings()` 回填，`QSignalBlocker` 防止构造期误写。
 
