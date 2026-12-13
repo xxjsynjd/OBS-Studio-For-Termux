@@ -11,6 +11,8 @@
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QCheckBox>
+#include <QtWidgets/QScrollArea>
+#include <QtWidgets/QFrame>
 #include <QtWidgets/QPushButton>
 #include <QtCore/QSignalBlocker>
 #include <QtWidgets/QApplication>
@@ -518,14 +520,19 @@ public:
 	LayoutDialog(obs_source_t *s) : src(s)
 	{
 		setWindowTitle(QString::fromUtf8("界面编辑器"));
-		resize(980, 620);
+		resize(1000, 660);
 		if (qApp) setStyleSheet(qApp->styleSheet());
 
 		auto *root = new QHBoxLayout(this);
 
-		auto *left = new QVBoxLayout();
-		list = new QListWidget(this);
+		/* 左栏放进滚动区：窗口被拖小或屏幕矮时，底部的三个开关不会被裁掉 */
+		auto *leftHost = new QWidget(this);
+		auto *left = new QVBoxLayout(leftHost);
+		left->setContentsMargins(0, 0, 0, 0);
+		left->setSpacing(6);
+		list = new QListWidget(leftHost);
 		list->setContextMenuPolicy(Qt::CustomContextMenu);
+		list->setMinimumHeight(120);
 		obs_data_t *st0 = obs_source_get_settings(s);
 		{
 			QSignalBlocker blk(list);
@@ -540,24 +547,29 @@ public:
 			}
 		}
 		obs_data_release(st0);
-		left->addWidget(new QLabel(QString::fromUtf8("模块（右键改参数）"), this));
-		left->addWidget(list);
-		en = new QCheckBox(QString::fromUtf8("显示选中模块"), this);
+		left->addWidget(new QLabel(QString::fromUtf8("模块（右键改参数）"), leftHost));
+		left->addWidget(list, 1);
+		en = new QCheckBox(QString::fromUtf8("显示选中模块"), leftHost);
 		left->addWidget(en);
 
 		/* 左下角：吸附线 / 停靠吸附 */
-		snapChk = new QCheckBox(QString::fromUtf8("开启吸附线"), this);
+		snapChk = new QCheckBox(QString::fromUtf8("开启吸附线"), leftHost);
 		snapChk->setChecked(true);
 		snapChk->setToolTip(QString::fromUtf8(
 			"拖动模块时把左/中/右、上/中/下吸到画布边线和 1/2 中线，命中位置画青色虚线"));
 		left->addWidget(snapChk);
-		dockChk = new QCheckBox(QString::fromUtf8("停靠吸附"), this);
+		dockChk = new QCheckBox(QString::fromUtf8("停靠吸附"), leftHost);
 		dockChk->setChecked(false);
 		dockChk->setToolTip(QString::fromUtf8(
 			"除画布边线外，其他模块的左/中/右、上/中/下也作为吸附目标，松手即无缝贴靠"));
 		left->addWidget(dockChk);
 
-		root->addLayout(left, 1);
+		auto *lscroll = new QScrollArea(this);
+		lscroll->setWidget(leftHost);
+		lscroll->setWidgetResizable(true);
+		lscroll->setFrameShape(QFrame::NoFrame);
+		lscroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		root->addWidget(lscroll, 1);
 
 		canvas = new Canvas(s, this);
 		root->addWidget(canvas, 2);
