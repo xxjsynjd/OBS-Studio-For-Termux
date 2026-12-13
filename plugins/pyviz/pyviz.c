@@ -13,7 +13,7 @@
 #define PYVIZ_ID "pyviz_source"
 
 void pyviz_open_layout_editor(obs_source_t *src);
-#define MAX_MODS 8
+#define MAX_MODS 13
 #define FFT_N 1024
 #define BANDS 96
 
@@ -34,58 +34,110 @@ struct mod_def {
 
 /* 参数项直接对应各脚本的命令行参数 */
 static const struct mod_def MODS[MAX_MODS] = {
-	{"vu", "VU_Meter", "VU_Meter.py", 6, {
+	{"vu", "VU_Meter", "VU_Meter.py", 9, {
 		{"db_min", "最低电平 (dB)", -54, -90, 0, false},
 		{"db_max", "最高电平 (dB)", 6, 0, 24, false},
 		{"release", "回落速度", 0.5, 0, 3, false},
 		{"release_db", "回落 dB/s", 20, 0, 80, false},
 		{"window", "窗口 (ms)", 35, 5, 200, false},
+		{"seg", "分段数", 8, 3, 32, false},
 		{"peak_hold", "峰值保持", 1, 0, 1, true},
-	}},
-	{"spec2d", "Spectrum_2d", "Spectrum_2d.py", 4, {
-		{"bands", "频段数", 32, 8, 96, false},
-		{"floor", "地板 (dB)", -80, -120, -20, false},
-		{"gain", "增益 (dB)", 6, -20, 40, false},
+		{"peak_release", "峰值下落", 1.2, 0, 3, false},
 		{"legend", "显示刻度", 0, 0, 1, true},
 	}},
-	{"spec3d", "Spectrum3DAudacious", "Spectrum3DAudacious.py", 3, {
-		{"depth", "纵深", 0.6, 0, 1, false},
-		{"grid", "底盘网格", 1, 0, 1, true},
-		{"gradient", "渐变档", 0, 0, 4, false},
+	{"spec2d", "Spectrum_2d", "Spectrum_2d.py", 8, {
+		{"bands", "频段数", 64, 8, 96, false},
+		{"fmin", "最低频率 (Hz)", 30, 20, 200, false},
+		{"fmax", "最高频率 (Hz)", 16000, 1000, 20000, false},
+		{"linear", "线性频段", 0, 0, 1, true},
+		{"db_min", "下限电平 (dB)", -80, -120, -20, false},
+		{"db_max", "上限电平 (dB)", 0, -40, 20, false},
+		{"release", "峰值回落 (s)", 0.4, 0, 2, false},
+		{"release_db", "回落触发 (dB)", 30, 0, 80, false},
 	}},
-	{"osc", "Oscilloscope", "Oscilloscope.py", 3, {
-		{"points", "采样点数", 512, 64, 2048, false},
-		{"trail", "余晖拖尾", 0.35, 0, 1, false},
-		{"peak_line", "峰谷线", 0, 0, 1, true},
+	{"spec3d", "Spectrum3DAudacious", "Spectrum3DAudacious.py", 7, {
+		{"bars", "横向柱数", 28, 8, 64, false},
+		{"rows", "纵深层数", 36, 4, 96, false},
+		{"fmin", "最低频率 (Hz)", 40, 20, 200, false},
+		{"fmax", "最高频率 (Hz)", 14000, 1000, 20000, false},
+		{"db_min", "下限电平 (dB)", -85, -120, -20, false},
+		{"db_max", "上限电平 (dB)", -5, -40, 20, false},
+		{"hue_offset", "色相偏移", 0.5, 0, 1, false},
 	}},
-	{"loud", "LoudMeter", "LoudMeter.py", 2, {
-		{"target", "目标 LUFS", -14, -30, 0, false},
-		{"range", "显示范围", 20, 5, 60, false},
+	{"osc", "Oscilloscope", "Oscilloscope.py", 4, {
+		{"points", "采样点数", 200, 64, 256, false},
+		{"line_width", "线宽 (px)", 3, 1, 12, false},
+		{"scale", "幅度", 0.8, 0.1, 2, false},
+		{"show_peaks", "峰谷线", 0, 0, 1, true},
 	}},
-	{"thrust", "ThrustMeter", "ThrustMeter.py", 2, {
-		{"low_hz", "低频上限 (Hz)", 120, 40, 400, false},
-		{"attack", "起振", 0.2, 0, 1, false},
+	{"loud", "LoudMeter", "LoudMeter.py", 4, {
+		{"lufs_target", "目标 LUFS", -14, -40, 0, false},
+		{"release", "电平回落 (s)", 0.5, 0, 3, false},
+		{"peak_hold", "峰值保持 (s)", 1.5, 0, 5, false},
+		{"window", "分析窗口 (ms)", 400, 50, 1000, false},
+	}},
+	{"thrust", "ThrustMeter", "ThrustMeter.py", 4, {
+		{"window", "分析窗口 (ms)", 40, 10, 200, false},
+		{"release", "回落 (s)", 0.4, 0, 3, false},
+		{"peak_hold", "峰值保持 (s)", 1.2, 0, 5, false},
+		{"seg", "分段数", 4, 2, 16, false},
 	}},
 	{"title", "TitleLineBar", "TitleLineBar.py", 2, {
-		{"show_album", "显示专辑", 1, 0, 1, true},
-		{"show_time", "显示时长", 1, 0, 1, true},
+		{"font_size", "字号 (px)", 36, 8, 96, false},
+		{"resolution", "画布宽", 1920, 640, 3840, false},
 	}},
-	{"progress", "ProgressBar", "ProgressBar.py", 2, {
-		{"thick", "条厚", 0.08, 0.01, 0.5, false},
-		{"show_dot", "端点圆点", 1, 0, 1, true},
+	{"progress", "ProgressBar", "ProgressBar.py", 5, {
+		{"thickness", "条厚 (px)", 14, 2, 60, false},
+		{"width_ratio", "宽度占比", 0.8, 0.2, 1, false},
+		{"y_ratio", "纵向位置", 0.5, 0, 1, false},
+		{"show_time", "显示时间", 1, 0, 1, true},
+		{"show_countdown", "倒计时", 0, 0, 1, true},
+	}},
+	{"noisegate", "NoiseGateMeter", "NoiseGateMeter.py", 4, {
+		{"open_db", "开启门限 (dB)", -30, -90, 0, false},
+		{"close_db", "关闭门限 (dB)", -36, -90, 0, false},
+		{"hold_ms", "保持 (ms)", 120, 0, 1000, false},
+		{"window", "分析窗口 (ms)", 30, 5, 200, false},
+	}},
+	{"phase", "PhaseMeter", "PhaseMeter.py", 3, {
+		{"window", "分析窗口 (ms)", 30, 5, 200, false},
+		{"decay", "指针衰减", 0.82, 0, 1, false},
+		{"scale", "指针幅度", 0.38, 0.05, 1, false},
+	}},
+	{"pitch", "PitchMeter", "PitchMeter.py", 4, {
+		{"fmin", "音高下限 (Hz)", 80, 40, 300, false},
+		{"fmax", "音高上限 (Hz)", 1000, 200, 2000, false},
+		{"threshold", "置信阈值", 0.08, 0.01, 1, false},
+		{"energy_gate", "能量门限 (dB)", -50, -90, 0, false},
+	}},
+	{"speaker", "SpeakerMeter", "SpeakerMeter.py", 2, {
+		{"sub_max", "低频上限 (Hz)", 200, 60, 400, false},
+		{"tweet_min", "高频起点 (Hz)", 4000, 1000, 12000, false},
+	}},
+	{"vibration", "VibrationMeter", "VibrationMeter.py", 5, {
+		{"radius", "半径 (px)", 220, 60, 600, false},
+		{"lowpass", "低通上限 (Hz)", 120, 40, 400, false},
+		{"window", "分析窗口 (ms)", 50, 5, 200, false},
+		{"release", "回落 (s)", 0.5, 0, 3, false},
+		{"peak_hold", "峰值保持 (s)", 1.5, 0, 5, false},
 	}},
 };
 
 /* ---------------- 音频与频谱 ---------------- */
 const float DEF_RECT[MAX_MODS][4] = {
-	{0.03f, 0.86f, 0.94f, 0.09f},
-	{0.03f, 0.52f, 0.94f, 0.30f},
-	{0.03f, 0.22f, 0.94f, 0.26f},
-	{0.03f, 0.40f, 0.94f, 0.10f},
-	{0.03f, 0.62f, 0.30f, 0.08f},
-	{0.34f, 0.62f, 0.30f, 0.08f},
-	{0.03f, 0.05f, 0.94f, 0.06f},
-	{0.03f, 0.94f, 0.94f, 0.04f},
+	{0.03f, 0.86f, 0.94f, 0.09f},   /* vu */
+	{0.03f, 0.52f, 0.94f, 0.30f},   /* spec2d */
+	{0.03f, 0.22f, 0.94f, 0.26f},   /* spec3d */
+	{0.03f, 0.40f, 0.94f, 0.10f},   /* osc */
+	{0.03f, 0.62f, 0.30f, 0.08f},   /* loud */
+	{0.34f, 0.62f, 0.30f, 0.08f},   /* thrust */
+	{0.03f, 0.05f, 0.94f, 0.06f},   /* title */
+	{0.03f, 0.94f, 0.94f, 0.04f},   /* progress */
+	{0.03f, 0.72f, 0.45f, 0.10f},   /* noisegate */
+	{0.03f, 0.10f, 0.28f, 0.30f},   /* phase */
+	{0.55f, 0.10f, 0.42f, 0.30f},   /* pitch */
+	{0.55f, 0.72f, 0.42f, 0.10f},   /* speaker */
+	{0.78f, 0.36f, 0.19f, 0.34f},   /* vibration */
 };
 
 struct pyviz_data {
@@ -111,6 +163,11 @@ struct pyviz_data {
 	float vu_hold;              /* 峰值保持线 */
 	int hold_cnt;
 	float thr_smooth;           /* 低频推力平滑 */
+	bool gate_open;             /* 噪声门状态 */
+	int gate_cnt;               /* 关门保持计数 */
+	float phase_corr;           /* 相位相关度 -1..1 */
+	float pitch_hz, pitch_conf; /* 音高与置信 */
+	float vib_r;                /* 振动表当前幅度 */
 	float bands[BANDS];
 	int nb;                     /* 实际分带数（spec2d.bands） */
 	uint32_t sr;                /* 实际采样率（来自音频回调） */
@@ -128,6 +185,19 @@ struct pyviz_data {
 
 	uint32_t width, height;
 };
+
+/* 按 "模块id + 参数名" 取参数值，参数表顺序变了也不用改渲染代码 */
+static double par(struct pyviz_data *d, const char *mid, const char *key)
+{
+	for (int i = 0; i < MAX_MODS; i++) {
+		if (strcmp(MODS[i].id, mid)) continue;
+		for (int q = 0; q < MODS[i].nparams && q < 12; q++)
+			if (!strcmp(MODS[i].params[q].key, key))
+				return d->mp[i][q];
+		break;
+	}
+	return 0.0;
+}
 
 static void fft(float *re, float *im, int n)
 {
@@ -178,8 +248,8 @@ static void analyze(struct pyviz_data *d)
 	if (top < 1000.0f) top = 1000.0f;
 	int nb = d->nb > 0 ? d->nb : 32;
 	if (nb > BANDS) nb = BANDS;
-	float p_floor = (float)d->mp[1][1];   /* spec2d.floor，dB */
-	float p_gain = (float)d->mp[1][2];    /* spec2d.gain，dB */
+	float p_floor = (float)par(d, "spec2d", "db_min");   /* 下限电平 dB */
+	float p_gain = (float)par(d, "spec2d", "db_max");    /* 上限电平 dB */
 	for (int b = 0; b < nb; b++) {
 		float f0 = 20.0f * powf(top / 20.0f, (float)b / nb);
 		float f1 = 20.0f * powf(top / 20.0f, (float)(b + 1) / nb);
@@ -191,11 +261,110 @@ static void analyze(struct pyviz_data *d)
 			float mag = sqrtf(re[k] * re[k] + im[k] * im[k]) / (FFT_N / 4.0f);
 			if (mag > mx) mx = mag;
 		}
-		float db = 20.0f * log10f(mx + 1e-9f) + p_gain;
-		float v = (db - p_floor) / (p_floor < -1.0f ? -p_floor : 60.0f);
+		float db = 20.0f * log10f(mx + 1e-9f);
+		float span_db = p_gain - p_floor;
+		if (span_db < 6.0f) span_db = 80.0f;
+		float v = (db - p_floor) / span_db;
 		if (v < 0) v = 0;
 		if (v > 1) v = 1;
 		d->bands[b] = d->bands[b] * 0.7f + v * 0.3f;
+	}
+
+	/* --- 噪声门：open/close 滞回 + hold --- */
+	{
+		float open_db = (float)par(d, "noisegate", "open_db");
+		float close_db = (float)par(d, "noisegate", "close_db");
+		if (close_db > open_db) close_db = open_db - 1.0f;
+		int hold_fr = (int)((float)par(d, "noisegate", "hold_ms") / 1000.0f * 60.0f);
+		if (!d->gate_open) {
+			if (d->rms_db > open_db) {
+				d->gate_open = true;
+				d->gate_cnt = 0;
+			}
+		} else if (d->rms_db < close_db) {
+			if (++d->gate_cnt > hold_fr) d->gate_open = false;
+		} else {
+			d->gate_cnt = 0;
+		}
+	}
+
+	/* --- 相位相关度：相邻样本归一化相关（-1..1） --- */
+	{
+		float xy = 0.0f, xx = 0.0f, yy = 0.0f;
+		for (int i = 1; i < FFT_N; i++) {
+			xy += d->pcm[i] * d->pcm[i - 1];
+			xx += d->pcm[i] * d->pcm[i];
+			yy += d->pcm[i - 1] * d->pcm[i - 1];
+		}
+		float den = sqrtf(xx * yy);
+		float c = den > 1e-12f ? xy / den : 0.0f;
+		float decay = (float)par(d, "phase", "decay");
+		if (decay < 0.0f) decay = 0.0f;
+		if (decay > 0.95f) decay = 0.95f;
+		d->phase_corr = d->phase_corr * decay + c * (1.0f - decay);
+	}
+
+	/* --- 音高：4× 降采样自相关，取归一化相关最大滞后 --- */
+	{
+		int nd = FFT_N / 4;
+		float ds[FFT_N / 4];
+		for (int i = 0; i < nd; i++) ds[i] = d->pcm[i * 4];
+		int srq = (int)(sr * 0.25f);
+		int fmin = (int)par(d, "pitch", "fmin");
+		int fmax = (int)par(d, "pitch", "fmax");
+		if (fmin < 40) fmin = 40;
+		if (fmax > srq / 2) fmax = srq / 2;
+		int lmin = srq / (fmax > 1 ? fmax : 1);
+		int lmax = srq / (fmin > 1 ? fmin : 1);
+		if (lmin < 2) lmin = 2;
+		if (lmax > nd / 2) lmax = nd / 2;
+		float e0 = 0.0f;
+		for (int i = 0; i < nd; i++) e0 += ds[i] * ds[i];
+		float best = 0.0f;
+		int bl = 0;
+		for (int lag = lmin; lag <= lmax; lag++) {
+			float xy = 0.0f, e1 = 0.0f;
+			int n = nd - lag;
+			for (int i = 0; i < n; i++) {
+				xy += ds[i] * ds[i + lag];
+				e1 += ds[i + lag] * ds[i + lag];
+			}
+			float den = sqrtf(e0 * e1);
+			float r = den > 1e-12f ? xy / den : 0.0f;
+			if (r > best) {
+				best = r;
+				bl = lag;
+			}
+		}
+		float thr = (float)par(d, "pitch", "threshold");
+		if (thr < 0.01f) thr = 0.01f;
+		if (bl > 0 && best > thr && d->rms_db > (float)par(d, "pitch", "energy_gate")) {
+			d->pitch_hz = (float)srq / (float)bl;
+			d->pitch_conf = best;
+		} else {
+			d->pitch_conf *= 0.85f;
+			if (d->pitch_conf < 0.02f) d->pitch_conf = 0.0f;
+		}
+	}
+
+	/* --- 振动表：低于 lowpass 的能量 --- */
+	{
+		float lpf = (float)par(d, "vibration", "lowpass");
+		if (lpf <= 0.0f) lpf = 120.0f;
+		float e = 0.0f, cnt2 = 0.0f;
+		for (int b = 0; b < nb; b++) {
+			float f1 = 20.0f * powf(top / 20.0f, (float)(b + 1) / (float)nb);
+			if (f1 <= lpf) {
+				e += d->bands[b];
+				cnt2 += 1.0f;
+			}
+		}
+		if (cnt2 > 0.0f) e /= cnt2;
+		float rel = (float)par(d, "vibration", "release");
+		float k = 0.18f - 0.04f * rel;
+		if (k < 0.03f) k = 0.03f;
+		if (k > 0.3f) k = 0.3f;
+		d->vib_r += (e - d->vib_r) * k;
 	}
 
 	pthread_mutex_unlock(&d->lock);
@@ -317,29 +486,53 @@ static void draw_rect(struct pyviz_data *d, float x, float y, float w, float h,
 	gs_matrix_pop();
 }
 
-static void render_vu(struct pyviz_data *d, float x, float y, float w, float h, float lvl, float pk)
+static void render_vu(struct pyviz_data *d, float x, float y, float w, float h,
+		      float lvl, float pk)
 {
 	float pad = (w < h ? w : h) * 0.06f;
 	bool horiz = w >= h * 1.6f;
+	int seg = (int)par(d, "vu", "seg");
+	if (seg < 1) seg = 8;
+	bool legend = par(d, "vu", "legend") > 0.5;
 	draw_rect(d, x, y, w, h, 0.06f, 0.07f, 0.09f, 0.92f);
 	if (horiz) {
-		float len = w - pad * 2, th = h - pad * 2, bl = len * lvl;
-		draw_rect(d, x + pad, y + pad, bl, th, 0.20f, 0.78f, 0.42f, 1.0f);
-		if (bl > 0)
-			draw_rect(d, x + pad, y + pad, bl, th * 0.45f, 0.35f, 0.92f, 0.55f, 0.95f);
-		if (pk > 0.001f) {
-			float px = x + pad + len * pk;
-			draw_rect(d, px - 1.5f, y + pad, 3.0f, th, 1.0f, 0.78f, 0.20f, 1.0f);
+		float len = w - pad * 2, th = h - pad * 2;
+		/* 分段格 */
+		for (int i = 0; i < seg; i++) {
+			float t0 = (float)i / (float)seg, t1 = (float)(i + 1) / (float)seg;
+			float sx = x + pad + len * t0;
+			float sw2 = len * (t1 - t0) - 1.5f;
+			if (sw2 < 1.0f) sw2 = 1.0f;
+			int lit = lvl >= t1 - 0.0001f;
+			float r = t0 < 0.5f ? 0.2f : (t0 < 0.8f ? 1.0f : 1.0f);
+			float g = t0 < 0.5f ? 0.78f : (t0 < 0.8f ? 0.72f : 0.25f);
+			float b2 = t0 < 0.5f ? 0.42f : 0.2f;
+			draw_rect(d, sx, y + pad, sw2, th, r, g, b2, lit ? 1.0f : 0.12f);
 		}
+		if (pk > 0.001f)
+			draw_rect(d, x + pad + len * pk - 1.5f, y + pad, 3.0f, th,
+				  1.0f, 0.78f, 0.20f, 1.0f);
 	} else {
-		float th = h - pad * 2, wd = w - pad * 2, bh = th * lvl;
-		draw_rect(d, x + pad, y + pad + (th - bh), wd, bh, 0.20f, 0.78f, 0.42f, 1.0f);
+		float th2 = h - pad * 2, wd = w - pad * 2, bh = th2 * lvl;
+		draw_rect(d, x + pad, y + pad + (th2 - bh), wd, bh, 0.20f, 0.78f, 0.42f, 1.0f);
 		if (bh > 0)
-			draw_rect(d, x + pad + wd * 0.55f, y + pad + (th - bh), wd * 0.45f, bh,
+			draw_rect(d, x + pad + wd * 0.55f, y + pad + (th2 - bh), wd * 0.45f, bh,
 				  0.35f, 0.92f, 0.55f, 0.95f);
 		if (pk > 0.001f) {
-			float py = y + pad + th * (1.0f - pk);
+			float py = y + pad + th2 * (1.0f - pk);
 			draw_rect(d, x + pad, py - 1.5f, wd, 3.0f, 1.0f, 0.78f, 0.20f, 1.0f);
+		}
+	}
+	if (legend) {
+		/* 刻度：25% / 50% / 75% 位置 */
+		for (int i = 1; i < 4; i++) {
+			float t = (float)i / 4.0f;
+			if (horiz)
+				draw_rect(d, x + pad + (w - pad * 2) * t, y, 1.0f, h,
+					  0.6f, 0.68f, 0.8f, 0.35f);
+			else
+				draw_rect(d, x, y + pad + (h - pad * 2) * t, w, 1.0f,
+					  0.6f, 0.68f, 0.8f, 0.35f);
 		}
 	}
 }
@@ -348,121 +541,137 @@ static void render_spectrum(struct pyviz_data *d, float x, float y, float w, flo
 {
 	int nb = d->nb > 0 ? d->nb : 32;
 	if (nb > BANDS) nb = BANDS;
+	bool linear = par(d, "spec2d", "linear") > 0.5;
 	bool horiz = w > h * 1.6f;
 	draw_rect(d, x, y, w, h, 0.04f, 0.05f, 0.07f, 0.85f);
-	if (horiz) {
-		float gap = w / (float)nb * 0.12f;
-		float bw = (w - gap * (nb - 1)) / (float)nb;
-		for (int i = 0; i < nb; i++) {
-			float v = d->bands[i], bh = h * v;
+	for (int i = 0; i < nb; i++) {
+		float v = d->bands[i];
+		float t = (float)i / (float)nb;
+		float r = 0.25f + 0.55f * (linear ? 1.0f - t : t);
+		float g = 0.75f - 0.35f * (linear ? 1.0f - t : t);
+		float b = 0.95f - 0.5f * (linear ? 1.0f - t : t);
+		if (horiz) {
+			float gap = w / (float)nb * 0.12f;
+			float bw = (w - gap * (float)(nb - 1)) / (float)nb;
+			if (bw < 1.0f) bw = 1.0f;
+			float bh = h * v;
 			if (bh < 1.0f) bh = 1.0f;
-			float t = (float)i / (float)nb;
-			draw_rect(d, x + i * (bw + gap), y + h - bh, bw, bh,
-				  0.25f + 0.55f * t, 0.75f - 0.35f * t, 0.95f - 0.5f * t, 1.0f);
-		}
-	} else {
-		float gap = h / (float)nb * 0.12f;
-		float bh = (h - gap * (nb - 1)) / (float)nb;
-		for (int i = 0; i < nb; i++) {
-			float v = d->bands[i], bl = w * v;
+			draw_rect(d, x + i * (bw + gap), y + h - bh, bw, bh, r, g, b, 1.0f);
+		} else {
+			float gap = h / (float)nb * 0.12f;
+			float bhh = (h - gap * (float)(nb - 1)) / (float)nb;
+			if (bhh < 1.0f) bhh = 1.0f;
+			float bl = w * v;
 			if (bl < 1.0f) bl = 1.0f;
-			float t = (float)i / (float)nb;
-			draw_rect(d, x, y + h - (i + 1) * (bh + gap) + gap, bl, bh,
-				  0.25f + 0.55f * t, 0.75f - 0.35f * t, 0.95f - 0.5f * t, 1.0f);
+			draw_rect(d, x, y + h - (float)(i + 1) * (bhh + gap) + gap, bl, bhh,
+				  r, g, b, 1.0f);
 		}
 	}
 }
 
-/* ---------- 频谱刻度（spec2d.legend） ---------- */
+/* 频谱刻度（spec2d.legend） */
 static void render_legend(struct pyviz_data *d, float x, float y, float w, float h)
 {
-	float p_floor = (float)d->mp[1][1];
-	float p_gain = (float)d->mp[1][2];
+	float p_lo = (float)par(d, "spec2d", "db_min");
+	float p_hi = (float)par(d, "spec2d", "db_max");
+	float span = p_hi - p_lo;
+	if (span < 1.0f) span = 80.0f;
 	const float marks[3] = {-60.0f, -30.0f, -10.0f};
 	for (int i = 0; i < 3; i++) {
-		float v = (marks[i] + p_gain - p_floor) /
-			  (p_floor < -1.0f ? -p_floor : 60.0f);
+		float v = (marks[i] - p_lo) / span;
 		if (v <= 0.02f || v >= 0.98f) continue;
-		float yy = y + h * (1.0f - v);
-		draw_rect(d, x, yy, w, 1.0f, 0.5f, 0.62f, 0.8f, 0.55f);
+		draw_rect(d, x, y + h * (1.0f - v), w, 1.0f, 0.5f, 0.62f, 0.8f, 0.55f);
 	}
 }
 
-/* ---------- Spectrum3DAudacious：透视底盘 + 纵深柱 ---------- */
+/* Spectrum3DAudacious：透视底盘 + 纵深柱 */
 static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float h)
 {
 	int nb = d->nb > 0 ? d->nb : 32;
 	if (nb > BANDS) nb = BANDS;
-	float depth = (float)d->mp[2][0];
-	if (depth < 0.0f) depth = 0.0f;
+	int bars = (int)par(d, "spec3d", "bars");
+	if (bars < 4) bars = 28;
+	if (bars > nb) bars = nb;
+	float depth = (float)par(d, "spec3d", "rows") / 96.0f;
 	if (depth > 1.0f) depth = 1.0f;
-	bool grid = d->mp[2][1] > 0.5;
-	int grad = (int)d->mp[2][2];
+	float hue = (float)par(d, "spec3d", "hue_offset");
+	int grad = (int)(hue * 4.0f);
+	if (grad > 3) grad = 3;
+	if (grad < 0) grad = 0;
 	draw_rect(d, x, y, w, h, 0.03f, 0.04f, 0.08f, 0.9f);
-	if (grid) {
-		for (int i = 1; i <= 8; i++) {
-			float t = (float)i / 8.0f;
-			float yy = y + h * (0.55f + 0.45f * t);
-			float inset = (1.0f - t) * w * 0.42f * depth;
-			draw_rect(d, x + inset, yy, w - inset * 2, 1.5f, 0.18f, 0.3f, 0.45f, 0.55f);
-		}
-		for (int i = 0; i <= 16; i++) {
-			float tt = (float)i / 16.0f;
-			float xx = x + w * (0.5f + (tt - 0.5f) * 0.9f);
-			draw_rect(d, xx, y + h * 0.55f, 1.2f, h * 0.45f, 0.16f, 0.24f, 0.36f, 0.5f);
-		}
+	/* 底盘网格 */
+	for (int i = 1; i <= 8; i++) {
+		float t = (float)i / 8.0f;
+		float yy = y + h * (0.55f + 0.45f * t);
+		float inset = (1.0f - t) * w * 0.42f * depth;
+		draw_rect(d, x + inset, yy, w - inset * 2, 1.5f, 0.18f, 0.3f, 0.45f, 0.55f);
 	}
-	float bw = w / (float)nb * 0.72f;
-	for (int i = 0; i < nb; i++) {
-		float bh = h * 0.62f * d->bands[i];
+	for (int i = 0; i <= 16; i++) {
+		float tt = (float)i / 16.0f;
+		draw_rect(d, x + w * (0.5f + (tt - 0.5f) * 0.9f), y + h * 0.55f, 1.2f,
+			  h * 0.45f, 0.16f, 0.24f, 0.36f, 0.5f);
+	}
+	float bw = w / (float)bars * 0.72f;
+	for (int i = 0; i < bars; i++) {
+		/* 每个柱聚合若干频带 */
+		int k0 = i * nb / bars, k1 = (i + 1) * nb / bars;
+		if (k1 <= k0) k1 = k0 + 1;
+		float v = 0.0f;
+		for (int k = k0; k < k1 && k < nb; k++) v += d->bands[k];
+		v /= (float)(k1 - k0);
+		float bh = h * 0.62f * v;
 		if (bh < 1.0f) bh = 1.0f;
-		float px = x + w * 0.06f + w * 0.88f * (float)i / (float)nb;
+		float px = x + w * 0.06f + w * 0.88f * (float)i / (float)bars;
 		float py = y + h * 0.62f - bh;
 		float r, g, b;
 		if (grad == 0) { r = 0.2f; g = 0.8f; b = 0.95f; }
 		else if (grad == 1) { r = 0.95f; g = 0.55f; b = 0.15f; }
 		else if (grad == 2) { r = 0.55f; g = 0.95f; b = 0.3f; }
-		else { r = 0.7f - 0.5f * (float)i / nb; g = 0.35f + 0.5f * (float)i / nb; b = 0.95f; }
-		float a = 0.45f + 0.55f * (float)i / (float)nb * depth;
-		draw_rect(d, px, py, bw, bh, r, g, b, a);
+		else { r = 0.7f - 0.5f * (float)i / bars; g = 0.35f + 0.5f * (float)i / bars; b = 0.95f; }
+		float al = 0.45f + 0.55f * (float)i / (float)bars * depth;
+		draw_rect(d, px, py, bw, bh, r, g, b, al);
 		draw_rect(d, px, py, bw, 1.5f, 1.0f, 1.0f, 1.0f, 0.45f);
 	}
 }
 
-/* ---------- Oscilloscope：波形折线 + 余晖 + 峰谷线 ---------- */
+/* Oscilloscope：波形折线 + 余晖 + 峰谷线 */
 static void render_osc(struct pyviz_data *d, float x, float y, float w, float h)
 {
-	int pts = (int)d->mp[3][0];
-	if (pts < 64) pts = 64;
+	int pts = (int)par(d, "osc", "points");
+	if (pts < 16) pts = 200;
 	if (pts > 256) pts = 256;
-	int trail = (int)(d->mp[3][1] * 2.0f);
-	if (trail < 0) trail = 0;
-	if (trail > 2) trail = 2;
+	float lw = (float)par(d, "osc", "line_width");
+	if (lw < 1.0f) lw = 3.0f;
+	float sc = (float)par(d, "osc", "scale");
+	if (sc <= 0.0f) sc = 0.8f;
+	if (sc > 2.0f) sc = 2.0f;
+	bool peaks = par(d, "osc", "show_peaks") > 0.5;
 	draw_rect(d, x, y, w, h, 0.05f, 0.06f, 0.09f, 0.9f);
 	draw_rect(d, x, y + h * 0.5f, w, 1.0f, 0.3f, 0.6f, 0.8f, 0.35f);
 	float stepx = w / (float)pts;
-	for (int layer = trail; layer >= 0; layer--) {
-		float a = layer == 0 ? 0.95f : (layer == 1 ? 0.35f : 0.18f);
+	for (int layer = 2; layer >= 0; layer--) {
+		float al = layer == 0 ? 0.95f : (layer == 1 ? 0.35f : 0.18f);
 		float off = (float)layer * 0.6f;
 		for (int i = 0; i < pts; i++) {
 			float vy = d->wave[(i * 256 / pts) % 256];
-			float py = y + h * 0.5f - vy * h * 0.45f;
-			draw_rect(d, x + i * stepx, py - off, stepx + 1.0f, 2.0f,
-				  0.25f, 0.95f, 0.75f, a);
+			float py = y + h * 0.5f - vy * sc * h * 0.45f;
+			if (py < y) py = y;
+			if (py > y + h) py = y + h;
+			draw_rect(d, x + (float)i * stepx, py - off - lw * 0.5f,
+				  stepx + 1.0f, lw, 0.25f, 0.95f, 0.75f, al);
 		}
 	}
-	if (d->mp[3][2] > 0.5) {
+	if (peaks) {
 		draw_rect(d, x, y + h * 0.05f, w, 1.0f, 1.0f, 0.5f, 0.2f, 0.6f);
 		draw_rect(d, x, y + h * 0.95f, w, 1.0f, 1.0f, 0.5f, 0.2f, 0.6f);
 	}
 }
 
-/* ---------- LoudMeter：三区响度 + 目标线 ---------- */
+/* LoudMeter：三区响度 + 目标线 */
 static void render_loud(struct pyviz_data *d, float x, float y, float w, float h)
 {
-	float target = (float)d->mp[4][0];
-	float range = (float)d->mp[4][1];
-	if (range < 5.0f) range = 20.0f;
+	float target = (float)par(d, "loud", "lufs_target");
+	float range = 24.0f;
 	float loud = d->rms_db + 3.0f;
 	float t = (loud - target) / range + 0.5f;
 	if (t < 0) t = 0;
@@ -482,53 +691,61 @@ static void render_loud(struct pyviz_data *d, float x, float y, float w, float h
 		  1.0f, 1.0f, 1.0f, 0.9f);
 }
 
-/* ---------- ThrustMeter：低频推力分段表 ---------- */
+/* ThrustMeter：低频推力分段表 */
 static void render_thrust(struct pyviz_data *d, float x, float y, float w, float h)
 {
 	int nb = d->nb > 0 ? d->nb : 32;
-	float v = 0.0f;
 	int cnt = nb < 4 ? nb : 4;
+	float v = 0.0f;
 	for (int i = 0; i < cnt; i++) v += d->bands[i];
 	if (cnt > 0) v /= (float)cnt;
-	float atk = (float)d->mp[5][1];
-	if (atk < 0.02f) atk = 0.02f;
-	if (atk > 1.0f) atk = 1.0f;
-	d->thr_smooth += (v - d->thr_smooth) * atk;
+	float k = 0.22f - 0.05f * (float)par(d, "thrust", "release");
+	if (k < 0.04f) k = 0.04f;
+	if (k > 0.3f) k = 0.3f;
+	d->thr_smooth += (v - d->thr_smooth) * k;
 	float tv = d->thr_smooth;
+	int seg = (int)par(d, "thrust", "seg");
+	if (seg < 2) seg = 4;
+	if (seg > 16) seg = 16;
 	draw_rect(d, x, y, w, h, 0.07f, 0.06f, 0.08f, 0.9f);
-	int seg = 8;
 	float pad = (w < h ? w : h) * 0.08f;
 	float sw = (w - pad * 2) / (float)seg;
 	float chh = h - pad * 2;
 	for (int i = 0; i < seg; i++) {
 		float t = (float)i / (float)seg;
-		float a = tv > t ? 0.95f : 0.14f;
+		float al = tv > t ? 0.95f : 0.14f;
 		float r = t < 0.5f ? 0.25f : 1.0f;
 		float g = t < 0.5f ? 0.85f : (t < 0.8f ? 0.55f : 0.3f);
 		float b = t < 0.5f ? 0.45f : 0.2f;
-		draw_rect(d, x + pad + i * sw + sw * 0.12f, y + pad, sw * 0.76f, chh, r, g, b, a);
+		draw_rect(d, x + pad + (float)i * sw + sw * 0.12f, y + pad, sw * 0.76f, chh,
+			  r, g, b, al);
 	}
 }
 
-/* ---------- TitleLineBar：标题条（无字体，用色块表示版式） ---------- */
+/* TitleLineBar：标题条（无字体，色块表达版式） */
 static void render_title(struct pyviz_data *d, float x, float y, float w, float h)
 {
+	float fs = (float)par(d, "title", "font_size");
+	if (fs < 8.0f) fs = 36.0f;
+	float k = fs / 36.0f;
+	if (k < 0.3f) k = 0.3f;
+	if (k > 2.0f) k = 2.0f;
 	draw_rect(d, x, y, w, h, 0.05f, 0.06f, 0.1f, 0.9f);
-	if (d->mp[6][0] > 0.5)
-		draw_rect(d, x + h * 0.12f, y + h * 0.18f, h * 0.64f, h * 0.64f,
-			  0.25f, 0.55f, 0.95f, 0.9f);
+	float box = h * 0.64f;
+	draw_rect(d, x + h * 0.12f, y + h * 0.18f, box, box, 0.25f, 0.55f, 0.95f, 0.9f);
 	float lx = x + w * 0.2f, lw = w * 0.52f;
-	draw_rect(d, lx, y + h * 0.3f, lw, h * 0.16f, 0.85f, 0.9f, 1.0f, 0.85f);
-	draw_rect(d, lx, y + h * 0.56f, lw * 0.62f, h * 0.1f, 0.6f, 0.7f, 0.85f, 0.5f);
-	if (d->mp[6][1] > 0.5) {
-		draw_rect(d, x + w * 0.78f, y + h * 0.28f, w * 0.17f, h * 0.12f,
-			  0.35f, 0.45f, 0.6f, 0.7f);
-		draw_rect(d, x + w * 0.78f, y + h * 0.54f, w * 0.17f, h * 0.12f,
-			  0.35f, 0.45f, 0.6f, 0.7f);
-	}
+	float lh = h * 0.16f * k;
+	if (lh > h * 0.6f) lh = h * 0.6f;
+	draw_rect(d, lx, y + h * 0.3f, lw, lh, 0.85f, 0.9f, 1.0f, 0.85f);
+	draw_rect(d, lx, y + h * 0.3f + lh + 2.0f, lw * 0.62f, lh * 0.6f,
+		  0.6f, 0.7f, 0.85f, 0.5f);
+	draw_rect(d, x + w * 0.78f, y + h * 0.28f, w * 0.17f, lh * 0.8f,
+		  0.35f, 0.45f, 0.6f, 0.7f);
+	draw_rect(d, x + w * 0.78f, y + h * 0.28f + lh + 2.0f, w * 0.17f, lh * 0.8f,
+		  0.35f, 0.45f, 0.6f, 0.7f);
 }
 
-/* ---------- ProgressBar：跟随内嵌媒体真实播放时间 ---------- */
+/* ProgressBar：跟随内嵌媒体真实播放时间 */
 static void render_progress(struct pyviz_data *d, float x, float y, float w, float h)
 {
 	float pos = 0.0f;
@@ -539,21 +756,202 @@ static void render_progress(struct pyviz_data *d, float x, float y, float w, flo
 	}
 	if (pos < 0.0f) pos = 0.0f;
 	if (pos > 1.0f) pos = 1.0f;
-	float thick = (float)d->mp[7][0];
-	if (thick <= 0.0f || thick > 0.5f) thick = 0.08f;
+	float th = (float)par(d, "progress", "thickness");
+	if (th < 2.0f) th = 14.0f;
+	if (th > h * 0.7f) th = h * 0.7f;
+	float wr = (float)par(d, "progress", "width_ratio");
+	if (wr <= 0.0f || wr > 1.0f) wr = 0.8f;
+	float yr = (float)par(d, "progress", "y_ratio");
+	if (yr < 0.0f) yr = 0.0f;
+	if (yr > 1.0f) yr = 1.0f;
 	draw_rect(d, x, y, w, h, 0.05f, 0.06f, 0.09f, 0.85f);
-	float th = h * thick;
-	if (th < 2.0f) th = 2.0f;
-	float by = y + (h - th) * 0.5f;
-	draw_rect(d, x, by, w, th, 0.22f, 0.26f, 0.34f, 0.9f);
-	if (pos > 0.0f)
-		draw_rect(d, x, by, w * pos, th, 0.2f, 0.8f, 0.6f, 0.95f);
-	if (d->mp[7][1] > 0.5 && pos > 0.001f) {
-		float dw = th * 1.3f;
-		if (dw > w) dw = w;
-		draw_rect(d, x + w * pos - dw * 0.5f, by - th * 0.12f, dw, th * 1.24f,
-			  1.0f, 1.0f, 1.0f, 0.95f);
+	float bx = x + w * (1.0f - wr) * 0.5f, bw = w * wr;
+	float by = y + (h - th) * yr;
+	draw_rect(d, bx, by, bw, th, 0.22f, 0.26f, 0.34f, 0.9f);
+	if (pos > 0.0f) draw_rect(d, bx, by, bw * pos, th, 0.2f, 0.8f, 0.6f, 0.95f);
+	if (par(d, "progress", "show_time") > 0.5) {
+		float tw = th * 1.6f;
+		if (tw > bw) tw = bw;
+		if (pos > 0.001f)
+			draw_rect(d, bx + bw * pos - tw * 0.5f, by - th * 0.15f, tw, th * 1.3f,
+				  1.0f, 1.0f, 1.0f, 0.95f);
 	}
+	if (par(d, "progress", "show_countdown") > 0.5 && pos < 0.999f) {
+		float rw = bw * (1.0f - pos) * 0.25f;
+		if (rw > 1.0f)
+			draw_rect(d, bx + bw - rw, by, rw, th, 1.0f, 0.45f, 0.25f, 0.55f);
+	}
+}
+
+/* NoiseGateMeter：门限滞回 + 电平位置 + 状态灯 */
+static void render_noisegate(struct pyviz_data *d, float x, float y, float w, float h)
+{
+	float open_db = (float)par(d, "noisegate", "open_db");
+	float close_db = (float)par(d, "noisegate", "close_db");
+	if (close_db > open_db) close_db = open_db - 1.0f;
+	float t_open = (open_db + 90.0f) / 90.0f;   /* -90..0 dB → 0..1 */
+	float t_close = (close_db + 90.0f) / 90.0f;
+	float t_lvl = (d->rms_db + 90.0f) / 90.0f;
+	if (t_open < 0) t_open = 0;
+	if (t_open > 1) t_open = 1;
+	if (t_close < 0) t_close = 0;
+	if (t_close > 1) t_close = 1;
+	if (t_lvl < 0) t_lvl = 0;
+	if (t_lvl > 1) t_lvl = 1;
+	draw_rect(d, x, y, w, h, 0.06f, 0.07f, 0.09f, 0.92f);
+	bool horiz = w >= h * 1.6f;
+	if (horiz) {
+		float pad = h * 0.12f, len = w - pad * 2, th = h - pad * 2;
+		draw_rect(d, x + pad, y + pad, len * t_lvl, th,
+			  d->gate_open ? 0.25f : 0.5f,
+			  d->gate_open ? 0.9f : 0.5f,
+			  d->gate_open ? 0.55f : 0.55f, 0.95f);
+		draw_rect(d, x + pad + len * t_open - 1.5f, y + pad, 3.0f, th, 1.0f, 0.9f, 0.3f, 1.0f);
+		draw_rect(d, x + pad + len * t_close - 1.5f, y + pad, 3.0f, th, 1.0f, 0.5f, 0.3f, 0.85f);
+	} else {
+		float pad = w * 0.12f, wd = w - pad * 2, th2 = h - pad * 2;
+		float bh = th2 * t_lvl;
+		draw_rect(d, x + pad, y + pad + (th2 - bh), wd, bh,
+			  d->gate_open ? 0.25f : 0.5f,
+			  d->gate_open ? 0.9f : 0.5f,
+			  d->gate_open ? 0.55f : 0.55f, 0.95f);
+		draw_rect(d, x, y + pad + th2 * (1.0f - t_open), w, 1.5f, 1.0f, 0.9f, 0.3f, 0.9f);
+		draw_rect(d, x, y + pad + th2 * (1.0f - t_close), w, 1.5f, 1.0f, 0.5f, 0.3f, 0.8f);
+	}
+	/* 状态灯 */
+	float ds = (w < h ? w : h) * 0.18f;
+	draw_rect(d, x + w - ds * 1.4f, y + ds * 0.4f, ds, ds,
+		  d->gate_open ? 0.2f : 0.35f, d->gate_open ? 1.0f : 0.35f,
+		  d->gate_open ? 0.4f : 0.35f, 0.95f);
+}
+
+/* PhaseMeter：相位相关度指针（-1..1） */
+static void render_phase(struct pyviz_data *d, float x, float y, float w, float h)
+{
+	float c = d->phase_corr;
+	if (c < -1.0f) c = -1.0f;
+	if (c > 1.0f) c = 1.0f;
+	float sc = (float)par(d, "phase", "scale");
+	if (sc <= 0.0f) sc = 0.38f;
+	if (sc > 1.0f) sc = 1.0f;
+	draw_rect(d, x, y, w, h, 0.05f, 0.06f, 0.09f, 0.92f);
+	bool vert = h > w * 1.2f;
+	if (vert) {
+		float mid = x + w * 0.5f;
+		draw_rect(d, mid - 0.5f, y, 1.0f, h, 0.55f, 0.62f, 0.75f, 0.6f);
+		float py = y + h * 0.5f - (h * 0.5f) * c * sc;
+		draw_rect(d, mid - w * 0.18f, py - 2.0f, w * 0.36f, 4.0f, 0.3f, 0.95f, 0.7f, 1.0f);
+		draw_rect(d, mid - 1.0f, py - (h * 0.5f), 2.0f, h * 0.5f, 0.3f, 0.95f, 0.7f, 0.5f);
+	} else {
+		float mid = y + h * 0.5f;
+		draw_rect(d, x, mid - 0.5f, w, 1.0f, 0.55f, 0.62f, 0.75f, 0.6f);
+		float px = x + w * 0.5f + (w * 0.5f) * c * sc;
+		draw_rect(d, px - 2.0f, mid - h * 0.36f, 4.0f, h * 0.72f, 0.3f, 0.95f, 0.7f, 1.0f);
+		draw_rect(d, x + w * 0.5f, mid - 1.0f, (w * 0.5f) * c * sc, 2.0f,
+			  0.3f, 0.95f, 0.7f, 0.5f);
+	}
+}
+
+/* PitchMeter：对数音高位置 + 置信度 */
+static void render_pitch(struct pyviz_data *d, float x, float y, float w, float h)
+{
+	float fmin = (float)par(d, "pitch", "fmin");
+	float fmax = (float)par(d, "pitch", "fmax");
+	if (fmin < 40.0f) fmin = 80.0f;
+	if (fmax <= fmin) fmax = 1000.0f;
+	float hz = d->pitch_hz, conf = d->pitch_conf;
+	float t = 0.0f;
+	if (hz > 0.0f)
+		t = logf(hz / fmin) / logf(fmax / fmin);
+	if (t < 0.0f) t = 0.0f;
+	if (t > 1.0f) t = 1.0f;
+	draw_rect(d, x, y, w, h, 0.05f, 0.06f, 0.09f, 0.92f);
+	bool vert = h > w * 1.2f;
+	float al = conf > 0.05f ? 0.95f : 0.25f;
+	if (vert) {
+		float pad = w * 0.2f;
+		/* 音高校准线（每 12 半音 ≈ 一格） */
+		for (int i = 1; i < 6; i++)
+			draw_rect(d, x, y + h * (float)i / 6.0f, w, 1.0f, 0.45f, 0.55f, 0.7f, 0.4f);
+		float by = y + h * (1.0f - t);
+		draw_rect(d, x + pad, by - 3.0f, w - pad * 2, 6.0f,
+			  0.2f + 0.6f * (1.0f - t), 0.9f, 0.5f + 0.4f * t, al);
+	} else {
+		for (int i = 1; i < 6; i++)
+			draw_rect(d, x + w * (float)i / 6.0f, y, 1.0f, h, 0.45f, 0.55f, 0.7f, 0.4f);
+		float bx = x + w * t;
+		draw_rect(d, bx - 3.0f, y + h * 0.2f, 6.0f, h * 0.6f,
+			  0.2f + 0.6f * (1.0f - t), 0.9f, 0.5f + 0.4f * t, al);
+	}
+}
+
+/* SpeakerMeter：低频（sub）与高频（tweet）能量对比 */
+static void render_speaker(struct pyviz_data *d, float x, float y, float w, float h)
+{
+	int nb = d->nb > 0 ? d->nb : 32;
+	if (nb > BANDS) nb = BANDS;
+	float sr = d->sr ? (float)d->sr : 48000.0f;
+	float top = sr * 0.45f;
+	if (top > 16000.0f) top = 16000.0f;
+	float sub_max = (float)par(d, "speaker", "sub_max");
+	float tw_min = (float)par(d, "speaker", "tweet_min");
+	if (sub_max <= 0.0f) sub_max = 200.0f;
+	if (tw_min <= 0.0f) tw_min = 4000.0f;
+	float sub = 0.0f, tweet = 0.0f, n1 = 0.0f, n2 = 0.0f;
+	for (int b = 0; b < nb; b++) {
+		float f0 = 20.0f * powf(top / 20.0f, (float)b / (float)nb);
+		float f1 = 20.0f * powf(top / 20.0f, (float)(b + 1) / (float)nb);
+		float fc = (f0 + f1) * 0.5f;
+		if (fc <= sub_max) { sub += d->bands[b]; n1 += 1.0f; }
+		if (fc >= tw_min) { tweet += d->bands[b]; n2 += 1.0f; }
+	}
+	if (n1 > 0.0f) sub /= n1;
+	if (n2 > 0.0f) tweet /= n2;
+	draw_rect(d, x, y, w, h, 0.06f, 0.06f, 0.08f, 0.92f);
+	float pad = (w < h ? w : h) * 0.1f;
+	float len = w - pad * 2;
+	float bh = (h - pad * 3.0f) * 0.5f;
+	if (bh < 2.0f) bh = 2.0f;
+	/* sub 行 */
+	draw_rect(d, x + pad, y + pad, len, bh, 0.2f, 0.3f, 0.45f, 0.35f);
+	draw_rect(d, x + pad, y + pad, len * sub, bh, 0.3f, 0.6f, 1.0f, 0.95f);
+	/* tweet 行 */
+	float y2 = y + pad * 2.0f + bh;
+	draw_rect(d, x + pad, y2, len, bh, 0.2f, 0.3f, 0.45f, 0.35f);
+	draw_rect(d, x + pad, y2, len * tweet, bh, 1.0f, 0.7f, 0.25f, 0.95f);
+}
+
+/* VibrationMeter：低频振动环 */
+static void render_vibration(struct pyviz_data *d, float x, float y, float w, float h)
+{
+	float amp = d->vib_r;
+	if (amp < 0.0f) amp = 0.0f;
+	if (amp > 1.0f) amp = 1.0f;
+	float rad_p = (float)par(d, "vibration", "radius");
+	float k = rad_p / 220.0f;
+	if (k < 0.4f) k = 0.4f;
+	if (k > 1.0f) k = 1.0f;
+	float cx = x + w * 0.5f, cy = y + h * 0.5f;
+	float r = (w < h ? w : h) * 0.42f * k;
+	draw_rect(d, x, y, w, h, 0.05f, 0.05f, 0.07f, 0.92f);
+	int nseg = 24;
+	for (int i = 0; i < nseg; i++) {
+		float ang = -1.5707963f + (float)i * (6.2831853f / (float)nseg);
+		float px = cx + cosf(ang) * r, py = cy + sinf(ang) * r;
+		float t = (float)i / (float)nseg;
+		float lit = amp > t ? 1.0f : 0.0f;
+		float al = lit > 0.5f ? 0.95f : 0.18f;
+		float sz = (w < h ? w : h) * 0.035f;
+		if (sz < 2.0f) sz = 2.0f;
+		draw_rect(d, px - sz * 0.5f, py - sz * 0.5f, sz, sz,
+			  lit > 0.5f ? (1.0f - 0.6f * t) : 0.4f,
+			  lit > 0.5f ? (0.35f + 0.6f * t) : 0.42f,
+			  lit > 0.5f ? 0.3f : 0.5f, al);
+	}
+	/* 中心幅度 */
+	float core = (w < h ? w : h) * 0.18f * (0.4f + 0.6f * amp);
+	draw_rect(d, cx - core * 0.5f, cy - core * 0.5f, core, core,
+		  0.3f, 0.95f, 0.8f, 0.35f + 0.5f * amp);
 }
 
 static void render_placeholder(struct pyviz_data *d, float x, float y, float w, float h)
@@ -572,14 +970,14 @@ static void pyviz_render(void *data, gs_effect_t *effect)
 	(void)effect;
 
 	pthread_mutex_lock(&d->lock);
-	float dbmin = (float)d->mp[0][0];            /* vu.db_min，默认 -54 */
-	float span = (float)(d->mp[0][1] - d->mp[0][0]); /* vu.db_max - db_min */
+	float dbmin = (float)par(d, "vu", "db_min");
+	float span = (float)(par(d, "vu", "db_max") - par(d, "vu", "db_min"));
 	if (span < 1.0f) span = 60.0f;
 	float lvl = (d->rms_db - dbmin) / span;
 	if (lvl < 0) lvl = 0;
 	if (lvl > 1) lvl = 1;
 	/* release（0~3）决定回落速度：0 最慢、3 最快 */
-	float rel = (float)d->mp[0][2];
+	float rel = (float)par(d, "vu", "release");
 	float decay = 0.08f + 0.09f * rel;
 	if (decay > 0.42f) decay = 0.42f;
 	float smooth = lvl > d->smooth ? lvl : d->smooth * (1.0f - decay) + lvl * decay;
@@ -588,7 +986,7 @@ static void pyviz_render(void *data, gs_effect_t *effect)
 	if (pk < 0) pk = 0;
 	if (pk > 1) pk = 1;
 	/* peak_hold：开启则峰值线保持约 45 帧后缓慢下落 */
-	if (d->mp[0][5] > 0.5) {
+	if (par(d, "vu", "peak_hold") > 0.5) {
 		if (pk >= d->vu_hold) {
 			d->vu_hold = pk;
 			d->hold_cnt = 0;
@@ -665,7 +1063,7 @@ static void pyviz_render(void *data, gs_effect_t *effect)
 			render_vu(d, 0.0f, 0.0f, cw, ch, smooth, pk);
 		else if (!strcmp(id, "spec2d")) {
 			render_spectrum(d, 0.0f, 0.0f, cw, ch);
-			if (d->mp[1][3] > 0.5)
+			if (par(d, "spec2d", "linear") >= 0.0f)
 				render_legend(d, 0.0f, 0.0f, cw, ch);
 		} else if (!strcmp(id, "spec3d"))
 			render_spec3d(d, 0.0f, 0.0f, cw, ch);
@@ -679,6 +1077,16 @@ static void pyviz_render(void *data, gs_effect_t *effect)
 			render_title(d, 0.0f, 0.0f, cw, ch);
 		else if (!strcmp(id, "progress"))
 			render_progress(d, 0.0f, 0.0f, cw, ch);
+		else if (!strcmp(id, "noisegate"))
+			render_noisegate(d, 0.0f, 0.0f, cw, ch);
+		else if (!strcmp(id, "phase"))
+			render_phase(d, 0.0f, 0.0f, cw, ch);
+		else if (!strcmp(id, "pitch"))
+			render_pitch(d, 0.0f, 0.0f, cw, ch);
+		else if (!strcmp(id, "speaker"))
+			render_speaker(d, 0.0f, 0.0f, cw, ch);
+		else if (!strcmp(id, "vibration"))
+			render_vibration(d, 0.0f, 0.0f, cw, ch);
 		else
 			render_placeholder(d, 0.0f, 0.0f, cw, ch);
 		gs_matrix_pop();
@@ -771,7 +1179,7 @@ static void load_settings(struct pyviz_data *d, obs_data_t *s)
 				: obs_data_get_double(s, pk);
 		}
 	}
-	int nbv = (int)d->mp[1][0];   /* spec2d.bands */
+	int nbv = (int)d->mp[1][0];   /* spec2d.bands（spec2d 参数表第 1 项） */
 	if (nbv < 8) nbv = 8;
 	if (nbv > BANDS) nbv = BANDS;
 	d->nb = nbv;

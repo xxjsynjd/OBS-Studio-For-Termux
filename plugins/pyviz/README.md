@@ -16,13 +16,16 @@
 | 前端注入 | `~/obs-studio/frontend/widgets/OBSBasic_SceneItems.cpp` | `CreateSourcePopupMenu` 里加菜单项，`dlsym` 取编辑器入口 |
 | 数据 | `data/solid.effect`、`data/locale/*.ini` | 纯色矩形 effect、中英文案 |
 
-8 个模块（每个模块的右键菜单 = 对应 Python 脚本的 CLI 参数）：
+13 个模块（每个模块的右键菜单 = 对应 Python 脚本的 CLI 参数）：
 
-`VU_Meter` / `Spectrum_2d` / `Spectrum3DAudacious` / `Oscilloscope` / `LoudMeter` / `ThrustMeter` / `TitleLineBar` / `ProgressBar`
+`VU_Meter` / `Spectrum_2d` / `Spectrum3DAudacious` / `Oscilloscope` / `LoudMeter` / `ThrustMeter` /
+`TitleLineBar` / `ProgressBar` / `NoiseGateMeter` / `PhaseMeter` / `PitchMeter` / `SpeakerMeter` / `VibrationMeter`
 
-全部 8 个模块都是**原生几何重画**（不调用 Python），数据来自内嵌媒体源解码出的真实 PCM：
-VU 电平条 / 频谱（竖条·横条两态）/ 3D 透视底盘+纵深柱 / 示波器波形折线+余晖 / 响度三区条+目标线 /
-低频推力 8 段表 / 标题条版式块 / 播放进度条（跟 `media_get_time` 真实走）。
+全部 13 个模块都是**原生几何重画**（不调用 Python），数据来自内嵌媒体源解码出的真实 PCM：
+VU 分段电平条 / 频谱（竖条·横条两态，可对数或线性）/ 3D 透视底盘+纵深柱 / 示波器波形折线+余晖 /
+响度三区条+目标线 / 低频推力分段表 / 标题条版式块 / 播放进度条（跟 `media_get_time` 真实走）/
+噪声门（开/关门限双线+状态灯+滞回） / 相位指针（相邻样本归一化相关） / 音高（4× 降采样自相关估 F0） /
+扬声器（低频 sub 与高频 tweet 能量对比） / 振动环（lowpass 能量点亮环形 24 段）。
 
 ## 二、音频从哪来（对照 `plugins/obs-ffmpeg/obs-ffmpeg-source.c`）
 
@@ -108,18 +111,24 @@ OBS 自己的旋转是 `gs_matrix_rotaa4f(0,0,-1, RAD(deg))`（轴 -1、角度�
 ## 七、参数真的生效
 
 模块右键改的脚本参数会写进源设置（`<模块id>_<参数名>`），`load_settings()` 读进 `d->mp[][]`，
-渲染直接用它们：
+渲染一律用 `par(d, 模块id, 参数名)` **按名字取值**（参数表顺序调整不影响渲染）。
 
-- VU：`db_min` / `db_max`（电平标定）、`release`（回落速度，0~3 → 每帧衰减系数 0.08~0.42）、
-  `peak_hold`（峰值线保持约 45 帧后缓慢下落）。
-- 频谱：`bands`（实际分带数，8~96，直接改柱子条数）、`floor` / `gain`（dB 标定）、
-  `legend`（画 -60/-30/-10 dB 刻度线）。
-- 3D 频谱：`depth`（透视强度）、`grid`（底盘网格）、`gradient`（4 档配色）。
-- 示波器：`points`（取样点数 64~256）、`trail`（0~2 层余晖）、`peak_line`（上下峰谷线）。
-- 响度：`target`（目标 LUFS，画 0.5 处目标线）、`range`（显示范围）。
-- 推力：`low_hz`（低频段位参考）、`attack`（起振平滑系数）。
-- 标题条：`show_album`（左侧专辑块）、`show_time`（右侧时长块）。
-- 进度条：`thick`（条厚）、`show_dot`（端点游标）。
+参数键名与各脚本 argparse 对齐（`--db-min` → `db_min` 等），只排除字符串类型（`--font` / `--preset` /
+`--color` / `--output` 这类在 OBS 里没有意义的项）：
+
+- VU：`db_min` / `db_max` / `release` / `release_db` / `window` / `seg` / `peak_hold` / `peak_release` / `legend`
+- Spectrum_2d：`bands`(8~96，直接改柱子条数) / `fmin` / `fmax` / `linear` / `db_min` / `db_max` / `release` / `release_db`
+- Spectrum3DAudacious：`bars` / `rows` / `fmin` / `fmax` / `db_min` / `db_max` / `hue_offset`
+- Oscilloscope：`points` / `line_width` / `scale` / `show_peaks`
+- LoudMeter：`lufs_target` / `release` / `peak_hold` / `window`
+- ThrustMeter：`window` / `release` / `peak_hold` / `seg`
+- TitleLineBar：`font_size` / `resolution`
+- ProgressBar：`thickness` / `width_ratio` / `y_ratio` / `show_time` / `show_countdown`
+- NoiseGateMeter：`open_db` / `close_db` / `hold_ms` / `window`
+- PhaseMeter：`window` / `decay` / `scale`
+- PitchMeter：`fmin` / `fmax` / `threshold` / `energy_gate`
+- SpeakerMeter：`sub_max` / `tweet_min`
+- VibrationMeter：`radius` / `lowpass` / `window` / `release` / `peak_hold`
 
 频谱分带已按**真实采样率**切分（`obs_get_audio()` → `audio_output_get_info()->samples_per_sec`），
 上界取 `min(16 kHz, 0.45·sr)`，44.1 kHz 素材不再整体偏移。
@@ -146,8 +155,9 @@ cp frontend/obs $PREFIX/bin/obs
 
 ## 九、已知限制
 
-- 模块右键只暴露每个脚本的**代表参数**（每模块 2~6 项），未覆盖全部 argparse 项。
-- `TitleLineBar` 不画文字：OBS 插件侧没有字体接口，用色块表达版式位置；
+- 字符串类型参数（`--font` / `--preset` / `--color` / `--output`）没有进菜单：OBS 侧没有对应语义。
+- `TitleLineBar` / `PitchMeter` 不画文字：OBS 插件侧没有字体接口，用色块与位置表达；
   要真实文字需另挂 OBS 内置文本源。
+- 相位表在单声道素材上是"相邻样本归一化相关"的近似（真双声道相关需要 `audio->data[1]`，混音后不可得）。
 - 云端只做到 `gcc -fsyntax-only` 与 `-c` 目标码级验证（x86_64 头 + simde），
   aarch64 的 `.so` 必须在平板 Termux 上编。
