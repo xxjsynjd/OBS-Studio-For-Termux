@@ -161,3 +161,25 @@ cp frontend/obs $PREFIX/bin/obs
 - 相位表在单声道素材上是"相邻样本归一化相关"的近似（真双声道相关需要 `audio->data[1]`，混音后不可得）。
 - 云端只做到 `gcc -fsyntax-only` 与 `-c` 目标码级验证（x86_64 头 + simde），
   aarch64 的 `.so` 必须在平板 Termux 上编。
+
+## 13 模块的绘制与参数（v0.4）
+
+每个模块的画面不再用占位图形，而是**按仓库里同名脚本的绘制逻辑逐行重画**，参数键名与默认值也照各脚本的 argparse 对齐：
+
+| 模块 | 对照脚本 | 关键参数（默认值照脚本） |
+|---|---|---|
+| vu | `VU_Meter.py` | 8 档 COLOR_STOPS 渐变、逐行取色、LED 网格线、3px 白峰线、`release 0.5s/release_db 20`、`peak_release 1.2s` |
+| spec2d | `Spectrum_2d.py` | `bands 96`、对数频段、渐变柱 |
+| spec3d | `Spectrum_3d.py` | 透视/俯仰/柱深，`pitch/yaw/persp` 移植脚本默认 |
+| osc | `Oscilloscope.py` | `points/line-width/scale/show-peaks/peak-lines/grid`，荧光青折线 + 峰谷红/蓝水平线 |
+| loud | `LoudMeter.py` | `release 0.5/peak-hold 1.5/window 400/lufs-target -14`，三段底色 + 5 条刻度(-36/-24/-14/-9/-6) |
+| thrust | `ThrustMeter.py` | `window 40/release 0.4/peak-hold 1.2/seg 4`，圆角 RAIL + 五档渐变 + 分格线 |
+| title | `TitleLineBar.py` | 两行文本，`font-size 36`（点阵只能 ASCII） |
+| progress | `ProgressBar.py` | `thickness 14/width-ratio 0.8/y-ratio 0.5`，胶囊 + 白圆头 + mm:ss |
+| noisegate | `NoiseGateMeter.py` | `open -30/close -36/hold 120/window 30`，大圆指示 + 三段标尺 + 门限线 |
+| phase | `PhaseMeter.py` | `window 30/decay 0.82/scale 0.38`，三同心圆 + 相位点 + CORRELATION 条 |
+| pitch | `PitchMeter.py` | `fmin 80/fmax 1000/frame-ms 60/threshold 0.08/hold-ms 150/energy-gate -50/width-ratio 0.9/window-sec 8`，半音网格 + 音名 + 红曲线 + 白点 + 笔尖 |
+| speaker | `SpeakerMeter.py` | `sub-max 200/tweet-min 4000`，低频同心圆亮度 + 高音三角锥 |
+| vibration | `VibrationMeter.py` | `radius 220/lowpass 120/window 50/release 0.5/peak-hold 1.5`，半圆刻度 + 指针 + 峰值 |
+
+渲染层新增：`pv_begin/pv_flush` 顶点色批处理（`data/poly.effect`，technique `Poly`）+ `pv_tri/pv_rect2/pv_disc/pv_band/pv_line/pv_rrect` 图元；文字用 `font_bits.h` 16×16 点阵（`draw_text` 惰性建纹理）。频谱/波形/电平全部来自 `on_audio` 收到的真实 PCM，不做任何伪造。

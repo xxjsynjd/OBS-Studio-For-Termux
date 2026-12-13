@@ -1,0 +1,33 @@
+uniform float4x4 ViewProj;
+
+struct VertIn {
+	float4 pos   : POSITION;
+	float4 color : COLOR;
+};
+
+struct VertOut {
+	float4 pos   : POSITION;
+	float4 color : COLOR;
+};
+
+VertOut VSPoly(VertIn v_in)
+{
+	VertOut o;
+	o.pos   = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	o.color = v_in.color;
+	return o;
+}
+
+float4 PSPoly(VertOut v_in) : TARGET
+{
+	return v_in.color;
+}
+
+technique Poly
+{
+	pass
+	{
+		vertex_shader = VSPoly(v_in);
+		pixel_shader  = PSPoly(v_in);
+	}
+}
