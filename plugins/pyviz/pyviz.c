@@ -1471,7 +1471,20 @@ static void obj_draw(struct pyviz_data *d, struct pv_obj *o, float w, float h,
 		float size = o->size * pers;
 		if (size < 4.0f) size = 4.0f;
 		float tw = size * 0.62f * 1.78f * (float)(len > 0 ? len : 1);
-		draw_text(d, o->text, sx - tw * 0.5f, sy - size * 0.5f, size, 1, 0);
+		if (o->rot_z != 0.0f) {
+			/* 屏幕平面内旋转（对应脚本 im.rotate(rot-z)） */
+			gs_matrix_push();
+			gs_matrix_translate3f(sx, sy, 0.0f);
+			gs_matrix_rotaa4f(0.0f, 0.0f, 1.0f,
+					  -o->rot_z * 3.14159265f / 180.0f);
+			gs_matrix_translate3f(-sx, -sy, 0.0f);
+			draw_text(d, o->text, sx - tw * 0.5f, sy - size * 0.5f,
+				  size, 1, 0);
+			gs_matrix_pop();
+		} else {
+			draw_text(d, o->text, sx - tw * 0.5f, sy - size * 0.5f,
+				  size, 1, 0);
+		}
 		return;
 	}
 
