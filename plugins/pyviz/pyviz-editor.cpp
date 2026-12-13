@@ -621,28 +621,10 @@ public:
 		QAction *lay = menu.addAction(QString::fromUtf8("层级：%1（点击修改）")
 						      .arg(canvas->mlayer[idx]));
 		connect(lay, &QAction::triggered, this, [this, idx]() { editLayer(idx); });
-		QMenu *lm = menu.addMenu(QString::fromUtf8("层级调整"));
-		const char *lops[4] = {"置顶", "上移一层", "下移一层", "置底"};
+		const char *lops[4] = {"向上一级", "向下一级", "置为顶级", "置为底级"};
 		for (int q = 0; q < 4; q++) {
-			QAction *a = lm->addAction(QString::fromUtf8(lops[q]));
-			connect(a, &QAction::triggered, this, [this, idx, q]() {
-				int lo = 999, hi = -999;
-				for (int i = 0; i < MAX_MODS; i++) {
-					if (!canvas->on[i]) continue;
-					if (canvas->mlayer[i] < lo) lo = canvas->mlayer[i];
-					if (canvas->mlayer[i] > hi) hi = canvas->mlayer[i];
-				}
-				int nv = canvas->mlayer[idx];
-				if (q == 0) nv = (hi > -999 ? hi : 0) + 1;
-				else if (q == 3) nv = (lo < 999 ? lo : 0) - 1;
-				else if (q == 1) nv = nv + 1;
-				else nv = nv - 1;
-				if (nv > 50) nv = 50;
-				if (nv < -50) nv = -50;
-				canvas->mlayer[idx] = nv;
-				canvas->update();
-				canvas->save();
-			});
+			QAction *a = menu.addAction(QString::fromUtf8(lops[q]));
+			connect(a, &QAction::triggered, this, [this, idx, q]() { shiftRank(idx, q); });
 		}
 
 		QAction *geo = menu.addAction(QString::fromUtf8("位置与尺寸…"));
@@ -705,6 +687,42 @@ public:
 		}
 		c->update();
 		c->save();
+	}
+
+	/* 按"级"移动：先把已开启模块按 (层级, 索引) 排出顺序，再移动一格/挪到两端，
+	   最后把这条序列重新编成连续层号，保证"一级"就真的越过一个模块 */
+	void shiftRank(int idx, int mode)
+	{
+		int order[MAX_MODS], n = 0;
+		for (int i = 0; i < MAX_MODS; i++)
+			if (canvas->on[i]) order[n++] = i;
+		for (int i = 1; i < n; i++) {
+			int v = order[i], j = i - 1;
+			while (j >= 0 && (canvas->mlayer[order[j]] > canvas->mlayer[v] ||
+			       (canvas->mlayer[order[j]] == canvas->mlayer[v] && order[j] > v))) {
+				order[j + 1] = order[j];
+				j--;
+			}
+			order[j + 1] = v;
+		}
+		int from = -1;
+		for (int i = 0; i < n; i++)
+			if (order[i] == idx) { from = i; break; }
+		if (from < 0) return;
+		int to = from;
+		if (mode == 0) to = from + 1;     /* 向上一级 = 更靠前 */
+		else if (mode == 1) to = from - 1;
+		else if (mode == 2) to = n - 1;   /* 顶级 = 最后画 */
+		else to = 0;
+		if (to < 0 || to >= n || to == from) return;
+		if (to > from)
+			for (int i = from; i < to; i++) order[i] = order[i + 1];
+		else
+			for (int i = from; i > to; i--) order[i] = order[i - 1];
+		order[to] = idx;
+		for (int i = 0; i < n; i++) canvas->mlayer[order[i]] = i;
+		canvas->update();
+		canvas->save();
 	}
 
 	void editLayer(int idx)
