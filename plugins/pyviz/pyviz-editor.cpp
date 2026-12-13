@@ -306,7 +306,9 @@ protected:
 			pr.fillRect(r, c);
 			pr.setPen(QColor(230, 235, 245));
 			pr.drawRect(r.adjusted(0, 0, -1, -1));
-			pr.drawText(r.adjusted(6, 2, -4, -2), Qt::AlignLeft | Qt::AlignVCenter,
+			/* 名字按绘制次序错行，块完全重叠时也能看出是几层、谁在谁上面 */
+			pr.drawText(r.adjusted(6, 2 + (oi % 3) * 14, -4, -2),
+				    Qt::AlignLeft | Qt::AlignVCenter,
 				    QString::fromUtf8(MODS[i].name));
 			if (rot[i])
 				pr.drawText(r.adjusted(6, 2, -4, -2), Qt::AlignRight | Qt::AlignVCenter,
@@ -401,6 +403,9 @@ protected:
 			else unsetCursor();
 			return;
 		}
+		/* 死区：按下后 3px 内不动就当点击，避免轻点一下就把块缩成窄条 */
+		if ((e->pos() - dragStart).manhattanLength() < 3)
+			return;
 		QRect b = vp();
 		float dx = (float)(e->pos().x() - dragStart.x()) / (float)(b.width() ? b.width() : 1);
 		float dy = (float)(e->pos().y() - dragStart.y()) / (float)(b.height() ? b.height() : 1);
@@ -638,6 +643,13 @@ public:
 			QAction *a = menu.addAction(QString::fromUtf8(lops[q]));
 			connect(a, &QAction::triggered, this, [this, idx, q]() { shiftRank(idx, q); });
 		}
+
+		QAction *rst = menu.addAction(QString::fromUtf8("恢复默认位置与尺寸"));
+		connect(rst, &QAction::triggered, this, [this, idx]() {
+			for (int q = 0; q < 4; q++) canvas->rc[idx][q] = DEF_RECT[idx][q];
+			canvas->update();
+			canvas->save();
+		});
 
 		QAction *geo = menu.addAction(QString::fromUtf8("位置与尺寸…"));
 		connect(geo, &QAction::triggered, this, [this, idx]() { editGeometry(idx); });
