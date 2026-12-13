@@ -31,7 +31,7 @@ struct mod_def {
 	const char *name;
 	const char *script;
 	int nparams;
-	struct param_def params[12];
+	struct param_def params[24];
 };
 
 /* 参数项直接对应各脚本的命令行参数 */
@@ -57,7 +57,7 @@ static const struct mod_def MODS[MAX_MODS] = {
 		{"release", "峰值回落 (s)", 0.4, 0, 2, false},
 		{"release_db", "回落触发 (dB)", 30, 0, 80, false},
 	}},
-	{"spec3d", "Spectrum3DAudacious", "Spectrum3DAudacious.py", 7, {
+	{"spec3d", "Spectrum3DAudacious", "Spectrum3DAudacious.py", 22, {
 		{"bars", "横向柱数", 28, 8, 64, false},
 		{"rows", "纵深层数", 36, 4, 96, false},
 		{"fmin", "最低频率 (Hz)", 40, 20, 200, false},
@@ -65,6 +65,21 @@ static const struct mod_def MODS[MAX_MODS] = {
 		{"db_min", "下限电平 (dB)", -85, -120, -20, false},
 		{"db_max", "上限电平 (dB)", -5, -40, 20, false},
 		{"hue_offset", "色相偏移", 0.5, 0, 1, false},
+		{"gradient", "渐变类型 0角度1线性2径向3对称4菱形", 0, 0, 4, false},
+		{"hue_reverse", "色环反向", 0, 0, 1, true},
+		{"flip_freq", "翻转频谱（低频在右）", 0, 0, 1, true},
+		{"grid", "底盘网格线", 0, 0, 1, true},
+		{"mask_wb", "纵深渐隐（近白→远黑）", 0, 0, 1, true},
+		{"osc_period", "摆动周期 (s)", 15, 1, 60, false},
+		{"osc_angle", "摆动幅度 (度)", 120, 0, 360, false},
+		{"pitch", "俯视角 (度)", 35, 0, 90, false},
+		{"yaw_offset", "初始偏航 (度)", 20, -180, 180, false},
+		{"persp", "透视强度", 0.1, 0, 0.5, false},
+		{"x_span", "横向跨度", 1.0, 0.2, 3, false},
+		{"depth", "纵深深度", 1.6, 0.2, 5, false},
+		{"scale_x", "横向缩放", 0.42, 0.1, 1, false},
+		{"scale_y", "纵向缩放", 0.32, 0.1, 1, false},
+		{"y_offset", "纵向位置", 0.68, 0, 1, false},
 	}},
 	{"osc", "Oscilloscope", "Oscilloscope.py", 5, {
 		{"points", "采样点数", 200, 64, 256, false},
@@ -191,7 +206,7 @@ struct pyviz_data {
 	int out_speakers;           /* 转发音频时用的声道布局（枚举值） */
 	int out_format;             /* 转发音频时用的采样格式（枚举值） */
 	uint32_t out_sr;
-	double mp[MAX_MODS][12];    /* 各模块脚本参数值 */
+	double mp[MAX_MODS][24];    /* 各模块脚本参数值 */
 	float wave[256];
 	int wave_n;
 
@@ -211,7 +226,7 @@ static double par(struct pyviz_data *d, const char *mid, const char *key)
 {
 	for (int i = 0; i < MAX_MODS; i++) {
 		if (strcmp(MODS[i].id, mid)) continue;
-		for (int q = 0; q < MODS[i].nparams && q < 12; q++)
+		for (int q = 0; q < MODS[i].nparams && q < 24; q++)
 			if (!strcmp(MODS[i].params[q].key, key))
 				return d->mp[i][q];
 		break;
@@ -308,6 +323,8 @@ static void analyze(struct pyviz_data *d)
 		float v = (db - p_floor) / span_db;
 		if (v < 0) v = 0;
 		if (v > 1) v = 1;
+		if (!(v >= 0.0f) || v > 1.0f)
+			v = 0.0f;   /* 挡掉 NaN/Inf，避免污染 3D 顶点 */
 		d->bands[b] = d->bands[b] * 0.7f + v * 0.3f;
 	}
 
@@ -868,12 +885,11 @@ static void mod_to_canvas(struct pyviz_data *d, float lx, float ly, float *ox, f
 }
 
 /* 脚本 project()：欧拉 X→Y→Z + yaw + pitch + 透视 */
-static void p3d_project(float x, float y, float z, float W, float H, float yaw,
-			float *sx, float *sy, float *dp)
+static void p3d_project2(float x, float y, float z, float W, float H, float yaw,
+			  const float *cf, float *sx, float *sy, float *dp)
 {
-	const float x_span = 1.0f, depth = 1.6f, scale_x = 0.42f, scale_y = 0.32f;
-	const float y_off = 0.68f, persp = 0.10f;
-	const float pitch_d = 35.0f, yaw_off = 20.0f;
+	float x_span = cf[0], depth = cf[1], kx = cf[2], ky = cf[3];
+	float y_off = cf[4], persp = cf[5], pitch_d = cf[6], yaw_off = cf[7];
 
 	float wx = x * x_span;
 	float wy = (y - 0.5f) * depth;
@@ -887,13 +903,68 @@ static void p3d_project(float x, float y, float z, float W, float H, float yaw,
 
 	float pitch = pitch_d * (float)M_PI / 180.0f;
 	float cp = cosf(pitch), sp = sinf(pitch);
-	float screen_y = -rz * cp - ry * sp;
+	float scr_y = -rz * cp - ry * sp;
 	float dep = ry * cp - rz * sp;
 	float pers = 1.0f / (1.0f + dep * persp);
 
-	*sx = W * 0.5f + rx * W * scale_x * pers;
-	*sy = H * y_off + screen_y * H * scale_y * pers;
+	*sx = W * 0.5f + rx * W * kx * pers;
+	*sy = H * y_off + scr_y * H * ky * pers;
 	*dp = dep;
+}
+
+/* 脚本 _grad_t：把平面坐标映射到渐变进度 t∈[0,1] */
+static float p3d_grad_t(int gt, float x, float yn)
+{
+	if (gt == 1)
+		return (x + 1.0f) * 0.5f;
+	if (gt == 2) {
+		float r = sqrtf(x * x + yn * yn) * 0.7071068f;
+		return r > 1.0f ? 1.0f : r;
+	}
+	if (gt == 3)
+		return fabsf(x) > 1.0f ? 1.0f : fabsf(x);
+	if (gt == 4) {
+		float dd = (fabsf(x) + fabsf(yn)) * 0.5f;
+		return dd > 1.0f ? 1.0f : dd;
+	}
+	return atan2f(yn, x) / (2.0f * (float)M_PI);
+}
+
+static void poly_quad(struct pyviz_data *d, float *q, float r, float g, float b);
+
+/* 落一批顶点（超过顶点上限前分批，避免 65535 溢出） */
+static void p3d_emit(struct pyviz_data *d, int *vc)
+{
+	gs_vertbuffer_t *vb = gs_render_save();
+	if (vb) {
+		gs_technique_t *tech = gs_effect_get_technique(d->poly, "Poly");
+		if (tech && gs_technique_begin(tech)) {
+			if (gs_technique_begin_pass(tech, 0)) {
+				gs_load_vertexbuffer(vb);
+				gs_draw(GS_TRIS, 0, 0);
+				gs_technique_end_pass(tech);
+			}
+			gs_technique_end(tech);
+		}
+		gs_vertexbuffer_destroy(vb);
+	}
+	gs_render_start(true);
+	*vc = 0;
+}
+
+/* 1px 级细线：用两条三角拼成带宽度的线段 */
+static void p3d_seg(struct pyviz_data *d, float x0, float y0, float x1, float y1,
+		    float r, float g, float b, int *vc)
+{
+	float nx = y1 - y0, ny = x0 - x1;
+	float len = sqrtf(nx * nx + ny * ny);
+	if (len < 1e-4f)
+		return;
+	float hw = 0.6f / len;
+	float quad[8] = {x0 + nx * hw, y0 + ny * hw, x1 + nx * hw, y1 + ny * hw,
+			 x1 - nx * hw, y1 - ny * hw, x0 - nx * hw, y0 - ny * hw};
+	poly_quad(d, quad, r, g, b);
+	*vc += 6;
 }
 
 /* 四边形 → 两个三角形（顶点色：gs_color4v 在 libobs 里是空实现，必须用 gs_color） */
@@ -1032,71 +1103,156 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 	if (!d->poly)
 		return;
 	int bands = (int)par(d, "spec3d", "bars");
-	if (bands < 4)
-		bands = 28;
-	if (bands > BANDS)
-		bands = BANDS;
+	if (bands < 4) bands = 28;
+	if (bands > BANDS) bands = BANDS;
 	int rows = (int)par(d, "spec3d", "rows");
-	if (rows < 4)
-		rows = 36;
-	if (rows > SPEC_HIST)
-		rows = SPEC_HIST;
+	if (rows < 4) rows = 36;
+	if (rows > SPEC_HIST) rows = SPEC_HIST;
+
 	float hue_off = (float)par(d, "spec3d", "hue_offset");
-	float dbmin = (float)par(d, "spec3d", "db_min");
-	float dbmax = (float)par(d, "spec3d", "db_max");
-	if (dbmax - dbmin < 6.0f) {
-		dbmin = -85.0f;
-		dbmax = -5.0f;
-	}
+	int gt = (int)par(d, "spec3d", "gradient");
+	if (gt < 0) gt = 0;
+	if (gt > 4) gt = 4;
+	int hue_rev = par(d, "spec3d", "hue_reverse") > 0.5;
+	int flip = par(d, "spec3d", "flip_freq") > 0.5;
+	int grid = par(d, "spec3d", "grid") > 0.5;
+	int maskwb = par(d, "spec3d", "mask_wb") > 0.5;
+
+	float osc_period = (float)par(d, "spec3d", "osc_period");
+	if (osc_period < 0.5f) osc_period = 15.0f;
+	float osc_ang = (float)par(d, "spec3d", "osc_angle");
+	float cf[8] = {
+		(float)par(d, "spec3d", "x_span"),
+		(float)par(d, "spec3d", "depth"),
+		(float)par(d, "spec3d", "scale_x"),
+		(float)par(d, "spec3d", "scale_y"),
+		(float)par(d, "spec3d", "y_offset"),
+		(float)par(d, "spec3d", "persp"),
+		(float)par(d, "spec3d", "pitch"),
+		(float)par(d, "spec3d", "yaw_offset"),
+	};
+	if (cf[0] < 0.05f) cf[0] = 1.0f;
+	if (cf[1] < 0.05f) cf[1] = 1.6f;
+	if (cf[2] < 0.01f) cf[2] = 0.42f;
+	if (cf[3] < 0.01f) cf[3] = 0.32f;
+	if (cf[4] <= 0.0f) cf[4] = 0.68f;
+	if (cf[6] <= 0.5f) cf[6] = 35.0f;   /* 俯视角 0 会让纵深塌成一条线 */
 
 	d->spec3d_t += 1.0f / 60.0f;
-	float phase = (d->spec3d_t / 15.0f) * 2.0f * (float)M_PI;
-	float yaw = sinf(phase) * (120.0f * (float)M_PI / 180.0f);
+	if (d->spec3d_t > 600.0f) d->spec3d_t = 0.0f;
+	float phase = (d->spec3d_t / osc_period) * 2.0f * (float)M_PI;
+	float yaw = sinf(phase) * osc_ang * (float)M_PI / 180.0f;
 
 	float t_step = 1.0f / (float)(rows > 1 ? rows - 1 : 1);
 	float half_d = t_step * 0.5f;
 	float bar_w = (bands > 1) ? fabsf(2.0f / (float)(bands - 1) * 0.42f) : 0.05f;
 
+	float bg_r = 4 / 255.f, bg_g = 5 / 255.f, bg_b = 10 / 255.f;
+	int vc = 0;
 	gs_render_start(true);
-
-	/* 背景 */
 	{
 		float bgq[8] = {0, 0, w, 0, w, h, 0, h};
-		poly_quad(d, bgq, 4.f / 255.f, 5.f / 255.f, 10.f / 255.f);
+		poly_quad(d, bgq, bg_r, bg_g, bg_b);
+		vc += 6;
+	}
+
+	/* 底盘网格：格子数跟随频谱墙（横向 bands 列、纵深 rows 排），线色跟随渐变压暗 0.32 */
+	if (grid) {
+		float gr, gg, gb;
+		for (int gi = 0; gi <= bands; gi++) {
+			float xx = -1.0f + 2.0f * (float)gi / (float)bands;
+			for (int jj = 0; jj < rows; jj++) {
+				float y0 = (float)jj / (float)rows;
+				float y1 = (float)(jj + 1) / (float)rows;
+				float sx0, sy0, dp0, sx1, sy1, dp1;
+				float xc = flip ? -xx : xx;
+				float yn = ((y0 + y1) * 0.5f - 0.5f) * 2.0f;
+				float tt = p3d_grad_t(gt, xc, yn);
+				if (hue_rev) tt = -tt;
+				hue_rgb(tt + hue_off, &gr, &gg, &gb);
+				gr *= 0.32f; gg *= 0.32f; gb *= 0.32f;
+				p3d_project2(xx, y0, 0.0f, w, h, yaw, cf, &sx0, &sy0, &dp0);
+				p3d_project2(xx, y1, 0.0f, w, h, yaw, cf, &sx1, &sy1, &dp1);
+				p3d_seg(d, sx0, sy0, sx1, sy1, gr, gg, gb, &vc);
+				if (vc > 60000) p3d_emit(d, &vc);
+			}
+		}
+		for (int gj = 0; gj <= rows; gj++) {
+			float yy = (float)gj / (float)rows;
+			for (int b = 0; b < bands; b++) {
+				float x0 = -1.0f + 2.0f * (float)b / (float)bands;
+				float x1 = -1.0f + 2.0f * (float)(b + 1) / (float)bands;
+				float sx0, sy0, dp0, sx1, sy1, dp1;
+				float xcm = (x0 + x1) * 0.5f;
+				float xc = flip ? -xcm : xcm;
+				float yn = (yy - 0.5f) * 2.0f;
+				float tt = p3d_grad_t(gt, xc, yn);
+				if (hue_rev) tt = -tt;
+				hue_rgb(tt + hue_off, &gr, &gg, &gb);
+				gr = gr * 0.32f; gg = gg * 0.32f; gb = gb * 0.32f;
+				p3d_project2(x0, yy, 0.0f, w, h, yaw, cf, &sx0, &sy0, &dp0);
+				p3d_project2(x1, yy, 0.0f, w, h, yaw, cf, &sx1, &sy1, &dp1);
+				p3d_seg(d, sx0, sy0, sx1, sy1, gr, gg, gb, &vc);
+				if (vc > 60000) p3d_emit(d, &vc);
+			}
+		}
+		p3d_emit(d, &vc);
 	}
 
 	int n_used = d->spec_hist_cnt < rows ? d->spec_hist_cnt : rows;
-	for (int j = 0; j < n_used; j++) {
-		int back = n_used - 1 - j;
+	/* 必须“先远后近”画：j 从最老的一排往最新走，否则近排会被后画的远排整片盖掉 */
+	for (int jj = n_used - 1; jj >= 0; jj--) {
+		int back = n_used - 1 - jj;
 		int slot = (d->spec_hist_pos - back + SPEC_HIST * 2) % SPEC_HIST;
 		float t_pos = 1.0f - (float)back * t_step;
 		float *row = d->spec_hist[slot];
+		float alpha = 1.0f;
+		if (maskwb) {
+			/* --preset-type white-to-black：近端(0)不透明 → 远端(1)全透明 */
+			alpha = 1.0f - t_pos;
+			if (alpha < 0.0f) alpha = 0.0f;
+			if (alpha > 1.0f) alpha = 1.0f;
+		}
 		for (int b = 0; b < bands; b++) {
 			int bi = (int)((float)b * (float)BANDS / (float)bands);
 			if (bi >= BANDS) bi = BANDS - 1;
-			/* 归一化：bands 已按 spec2d 的 db_min/max 归一，这里按 spec3d 区间再做一次幂变换 */
 			float v = row[bi];
-			v = powf(v > 1 ? 1 : v, 0.7f);
-			if (v < 0.008f)
+			/* 过滤 NaN / Inf：分析里 log10(0) 之类的非有限值一旦进顶点，
+			   投影会飞出画面形成大片怪三角 */
+			if (!(v >= 0.0f))
+				v = 0.0f;
+			if (v > 1.0f)
+				v = 1.0f;
+			v = powf(v, 0.7f);
+			if (!(v >= 0.008f))
 				continue;
 			float x_c = -1.0f + 2.0f * (float)b / (float)(bands - 1 > 0 ? bands - 1 : 1);
+			float x_used = flip ? -x_c : x_c;
 
 			float p_bl[3], p_br[3], p_fr[3], p_fl[3];
 			float t_bl[3], t_br[3], t_fr[3], t_fl[3];
-			p3d_project(x_c - bar_w, t_pos + half_d, 0.0f, w, h, yaw, &p_bl[0], &p_bl[1], &p_bl[2]);
-			p3d_project(x_c + bar_w, t_pos + half_d, 0.0f, w, h, yaw, &p_br[0], &p_br[1], &p_br[2]);
-			p3d_project(x_c + bar_w, t_pos - half_d, 0.0f, w, h, yaw, &p_fr[0], &p_fr[1], &p_fr[2]);
-			p3d_project(x_c - bar_w, t_pos - half_d, 0.0f, w, h, yaw, &p_fl[0], &p_fl[1], &p_fl[2]);
-			p3d_project(x_c - bar_w, t_pos + half_d, v, w, h, yaw, &t_bl[0], &t_bl[1], &t_bl[2]);
-			p3d_project(x_c + bar_w, t_pos + half_d, v, w, h, yaw, &t_br[0], &t_br[1], &t_br[2]);
-			p3d_project(x_c + bar_w, t_pos - half_d, v, w, h, yaw, &t_fr[0], &t_fr[1], &t_fr[2]);
-			p3d_project(x_c - bar_w, t_pos - half_d, v, w, h, yaw, &t_fl[0], &t_fl[1], &t_fl[2]);
+			p3d_project2(x_c - bar_w, t_pos + half_d, 0.0f, w, h, yaw, cf, &p_bl[0], &p_bl[1], &p_bl[2]);
+			p3d_project2(x_c + bar_w, t_pos + half_d, 0.0f, w, h, yaw, cf, &p_br[0], &p_br[1], &p_br[2]);
+			p3d_project2(x_c + bar_w, t_pos - half_d, 0.0f, w, h, yaw, cf, &p_fr[0], &p_fr[1], &p_fr[2]);
+			p3d_project2(x_c - bar_w, t_pos - half_d, 0.0f, w, h, yaw, cf, &p_fl[0], &p_fl[1], &p_fl[2]);
+			p3d_project2(x_c - bar_w, t_pos + half_d, v, w, h, yaw, cf, &t_bl[0], &t_bl[1], &t_bl[2]);
+			p3d_project2(x_c + bar_w, t_pos + half_d, v, w, h, yaw, cf, &t_br[0], &t_br[1], &t_br[2]);
+			p3d_project2(x_c + bar_w, t_pos - half_d, v, w, h, yaw, cf, &t_fr[0], &t_fr[1], &t_fr[2]);
+			p3d_project2(x_c - bar_w, t_pos - half_d, v, w, h, yaw, cf, &t_fl[0], &t_fl[1], &t_fl[2]);
 
 			float yn = (t_pos - 0.5f) * 2.0f;
-			float t = atan2f(yn, x_c) / (2.0f * (float)M_PI);
-			float hue = t + hue_off;
+			float tt = p3d_grad_t(gt, x_used, yn);
+			if (hue_rev) tt = -tt;
 			float cr, cg, cb;
-			hue_rgb(hue, &cr, &cg, &cb);
+			hue_rgb(tt + hue_off, &cr, &cg, &cb);
+
+			/* 脚本 blend(fg, alpha, bg) */
+			float br_r = cr, br_g = cg, br_b = cb;
+			if (alpha < 1.0f) {
+				br_r = bg_r * (1.0f - alpha) + cr * alpha;
+				br_g = bg_g * (1.0f - alpha) + cg * alpha;
+				br_b = bg_b * (1.0f - alpha) + cb * alpha;
+			}
 
 			const float shades[4] = {0.55f, 0.78f, 0.65f, 0.5f};
 			float bot[4][2] = {{p_bl[0], p_bl[1]}, {p_br[0], p_br[1]},
@@ -1108,30 +1264,22 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 				float quad[8] = {bot[k][0], bot[k][1], bot[k2][0], bot[k2][1],
 						 top[k2][0], top[k2][1], top[k][0], top[k][1]};
 				float m = shades[k];
-				poly_quad(d, quad, cr * m, cg * m, cb * m);
+				poly_quad(d, quad, br_r * m, br_g * m, br_b * m);
+				vc += 6;
 			}
 			float qtop[8] = {top[0][0], top[0][1], top[1][0], top[1][1],
 					 top[2][0], top[2][1], top[3][0], top[3][1]};
-			poly_quad(d, qtop, cr * 1.18f, cg * 1.18f, cb * 1.18f);
+			poly_quad(d, qtop, br_r * 1.18f, br_g * 1.18f, br_b * 1.18f);
+			vc += 6;
+			if (vc > 60000) p3d_emit(d, &vc);
 		}
 	}
+	p3d_emit(d, &vc);
 
-	gs_vertbuffer_t *vb = gs_render_save();
-	if (vb) {
-		gs_technique_t *tech = gs_effect_get_technique(d->poly, "Poly");
-		if (tech && gs_technique_begin(tech)) {
-			if (gs_technique_begin_pass(tech, 0)) {
-				gs_load_vertexbuffer(vb);
-				gs_draw(GS_TRIS, 0, 0);
-				gs_technique_end_pass(tech);
-			}
-			gs_technique_end(tech);
-		}
-		gs_vertexbuffer_destroy(vb);
-	}
 	/* 左上角标题（脚本 draw.text((24,22))） */
 	draw_text(d, "AUDACIOUS 3D SPECTRUM", 24.0f, 22.0f, 16.0f, 1, 0);
 }
+
 
 static void render_osc(struct pyviz_data *d, float x, float y, float w, float h)
 {
@@ -1910,7 +2058,7 @@ static void pyviz_get_defaults(obs_data_t *s)
 	obs_data_set_default_int(s, "width", 1920);
 	obs_data_set_default_int(s, "height", 1080);
 	for (int i = 0; i < MAX_MODS; i++) {
-	for (int q = 0; q < MODS[i].nparams /**/ && q < 12; q++) {
+	for (int q = 0; q < MODS[i].nparams && q < 24; q++) {
 		char pk[96];
 		snprintf(pk, sizeof pk, "%s_%s", MODS[i].id, MODS[i].params[q].key);
 		if (MODS[i].params[q].is_bool)
@@ -1968,7 +2116,7 @@ static void load_settings(struct pyviz_data *d, obs_data_t *s)
 	if (d->width < 16) d->width = 1920;
 	if (d->height < 16) d->height = 1080;
 	for (int i = 0; i < MAX_MODS; i++) {
-		for (int q = 0; q < MODS[i].nparams && q < 12; q++) {
+		for (int q = 0; q < MODS[i].nparams && q < 24; q++) {
 			char pk[96];
 			snprintf(pk, sizeof pk, "%s_%s", MODS[i].id, MODS[i].params[q].key);
 			d->mp[i][q] = MODS[i].params[q].is_bool
