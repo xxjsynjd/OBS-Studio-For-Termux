@@ -2724,8 +2724,16 @@ static void pyviz_render(void *data, gs_effect_t *effect)
 			render_spectrum(d, 0.0f, 0.0f, cw, ch);
 			if (par(d, "spec2d", "linear") >= 0.0f)
 				render_legend(d, 0.0f, 0.0f, cw, ch);
-		} else if (!strcmp(id, "spec3d"))
-			render_spec3d(d, 0.0f, 0.0f, cw, ch);
+		} else if (!strcmp(id, "spec3d")) {
+			/* 3D 频谱以 1920x1080 为设计基准，再整体缩放到模块框：
+			   框怎么改，整块 3D 画面（含背景、墙、对象）就怎么跟着缩，
+			   不会出现"背景铺满一块、内容只占一角"的割裂感 */
+			float sxd = 1920.0f, syd = 1080.0f;
+			gs_matrix_push();
+			gs_matrix_scale3f(cw / sxd, ch / syd, 1.0f);
+			render_spec3d(d, 0.0f, 0.0f, sxd, syd);
+			gs_matrix_pop();
+		}
 		else if (!strcmp(id, "osc"))
 			render_osc(d, 0.0f, 0.0f, cw, ch);
 		else if (!strcmp(id, "loud"))
