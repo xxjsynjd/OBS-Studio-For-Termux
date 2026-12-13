@@ -193,6 +193,8 @@ struct pv_obj {
 	int solid;                   /* 图像也做挤出 */
 	int clip;                    /* 被柱条遮挡（默认） */
 	int flt;                     /* 贴到最前，不参与遮挡 */
+	char *name;                  /* 图层名（显示在层级总览里） */
+	int layer;                   /* 层级：<0 柱条之后，>=0 柱条之前，越大越前 */
 	/* 关键帧轨道（脚本 -kp/-kt/-ktp/-kcb/-k-*） */
 	struct pv_kf kfv[PV_KFMAX];
 	int nkf;
@@ -1432,6 +1434,18 @@ static void obj_load_settings(struct pyviz_data *d, obs_data_t *s)
 		snprintf(key, sizeof key, "obj%d_solid", k + 1); o->solid = obs_data_get_bool(s, key) ? 1 : 0;
 		snprintf(key, sizeof key, "obj%d_clip", k + 1); o->clip = obs_data_get_bool(s, key) ? 1 : 0;
 		snprintf(key, sizeof key, "obj%d_float", k + 1); o->flt = obs_data_get_bool(s, key) ? 1 : 0;
+		snprintf(key, sizeof key, "obj%d_name", k + 1);
+		const char *nmv = obs_data_get_string(s, key);
+		if (!nmv) nmv = "";
+		if (!o->name || strcmp(o->name, nmv)) {
+			bfree(o->name);
+			o->name = bstrdup(nmv);
+		}
+		snprintf(key, sizeof key, "obj%d_layer", k + 1);
+		if (obs_data_has_user_value(s, key))
+			o->layer = (int)obs_data_get_int(s, key);
+		else
+			o->layer = o->clip ? -(k + 1) : k;   /* 旧场景：clip 的放到柱条之后 */
 
 		o->base[0] = o->x; o->base[1] = o->y; o->base[2] = o->z;
 		o->base[3] = o->scale; o->base[4] = o->alpha; o->base[5] = o->thick;
@@ -1475,6 +1489,59 @@ static void obj_draw_k(struct pyviz_data *d, int k, float w, float h, float yaw,
 	struct pv_obj oc = *src;
 	obj_sample(&oc, tsec);
 	obj_draw(d, &oc, w, h, yaw, cf);
+}
+
+/* 层级绘制：side 0=柱条之后(layer<0) 1=柱条之前(layer>=0) 2=最前(float) */
+static void obj_draw_layer(struct pyviz_data *d, float w, float h, float yaw,
+			   const float *cf, float osec, int side)
+{
+	int order[PV_NOBJ], n = 0;
+	for (int k = 0; k < PV_NOBJ; k++) {
+		struct pv_obj *o = &d->objs[k];
+		if (o->kind <= 0) continue;
+		int sd = o->flt ? 2 : (o->layer < 0 ? 0 : 1);
+		if (sd == side) order[n++] = k;
+	}
+	for (int i = 1; i < n; i++) {   /* 稳定插入排序：layer 升序，同层按槽号 */
+		int v = order[i], j = i - 1;
+		while (j >= 0 && (d->objs[order[j]].layer > d->objs[v].layer ||
+		       (d->objs[order[j]].layer == d->objs[v].layer && order[j] > v))) {
+			order[j + 1] = order[j];
+			j--;
+		}
+		order[j + 1] = v;
+	}
+	for (int i = 0; i < n; i++)
+		obj_draw_k(d, order[i], w, h, yaw, cf, osec);
+}
+
+/* 层级总览文本（属性页只读信息） */
+static void pv_layer_order_text(struct pyviz_data *d, char *buf, size_t sz)
+{
+	int order[PV_NOBJ], n = 0;
+	for (int k = 0; k < PV_NOBJ; k++)
+		if (d->objs[k].kind > 0) order[n++] = k;
+	for (int i = 1; i < n; i++) {
+		int v = order[i], j = i - 1;
+		while (j >= 0 && (d->objs[order[j]].layer > d->objs[v].layer ||
+		       (d->objs[order[j]].layer == d->objs[v].layer && order[j] > v))) {
+			order[j + 1] = order[j];
+			j--;
+		}
+		order[j + 1] = v;
+	}
+	snprintf(buf, sz, "层级总览（后→前）：");
+	size_t used = strlen(buf);
+	for (int i = 0; i < n; i++) {
+		struct pv_obj *o = &d->objs[order[i]];
+		snprintf(buf + used, sz - used, "%s%s[%d]",
+			i ? "  →  " : "",
+			(o->name && *o->name) ? o->name :
+			(o->kind == 1 ? "图像对象" : "文本对象"),
+			o->layer);
+		used = strlen(buf);
+	}
+	if (!n) snprintf(buf + used, sz - used, "（无对象）");
 }
 
 static void obj_draw(struct pyviz_data *d, struct pv_obj *o, float w, float h,
@@ -1621,11 +1688,8 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 	}
 	p3d_emit(d, &vc);   /* 先落背景，腾出批次给对象层 */
 
-	/* 背景层对象（会被柱条遮挡的那批） */
-	for (int k = 0; k < PV_NOBJ; k++) {
-		if (d->objs[k].kind > 0 && !d->objs[k].flt && d->objs[k].clip)
-			obj_draw_k(d, k, w, h, yaw, cf, osec);
-	}
+	/* 层级 <0 的对象：画在柱条之前，会被柱条遮挡 */
+	obj_draw_layer(d, w, h, yaw, cf, osec, 0);
 	gs_render_start(true);
 
 	/* 底盘网格：格子数跟随频谱墙（横向 bands 列、纵深 rows 排），线色跟随渐变压暗 0.32 */
@@ -1759,11 +1823,9 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 	}
 	p3d_emit(d, &vc);
 
-	/* 前景层对象（text-float，不被遮挡） */
-	for (int k = 0; k < PV_NOBJ; k++) {
-		if (d->objs[k].kind > 0 && (d->objs[k].flt || !d->objs[k].clip))
-			obj_draw_k(d, k, w, h, yaw, cf, osec);
-	}
+	/* 层级 >=0 的对象压在柱条之上；float 永远最前 */
+	obj_draw_layer(d, w, h, yaw, cf, osec, 1);
+	obj_draw_layer(d, w, h, yaw, cf, osec, 2);
 
 	/* 左上角标题（脚本 draw.text((24,22))） */
 	draw_text(d, "AUDACIOUS 3D SPECTRUM", 24.0f, 22.0f, 16.0f, 1, 0);
@@ -2987,6 +3049,7 @@ static void pyviz_destroy(void *data)
 		bfree(d->objs[k].path);
 		bfree(d->objs[k].text);
 		bfree(d->objs[k].tex_path);
+		bfree(d->objs[k].name);
 	}
 	if (d->media) {
 		obs_source_remove_audio_capture_callback(d->media, on_audio, d);
@@ -3027,6 +3090,7 @@ static uint32_t pyviz_width(void *data) { return ((struct pyviz_data *)data)->wi
 static uint32_t pyviz_height(void *data) { return ((struct pyviz_data *)data)->height; }
 
 static bool pyviz_layout_click(obs_properties_t *props, obs_property_t *prop, void *data);
+static bool pyviz_layer_click(obs_properties_t *props, obs_property_t *prop, void *data);
 
 /* 参数键名是纯整数语义（柱数/频段/度/周期等），用数值框而不是滑条 */
 static bool pv_is_int_param(const char *k)
@@ -3067,6 +3131,11 @@ static obs_properties_t *pyviz_properties(void *data)
 	obs_properties_add_int(p, "height", "画布高", 240, 4320, 1);
 	obs_properties_add_button2(p, "layout", "编辑界面布局...",
 		pyviz_layout_click, d);
+	if (d) {
+		char ord[512];
+		pv_layer_order_text(d, ord, sizeof ord);
+		obs_properties_add_text(p, "obj_order", ord, OBS_TEXT_INFO);
+	}
 
 	obs_properties_t *msub = obs_properties_create();
 	obs_properties_add_text(msub, "media_file", "本地文件（绝对路径）", OBS_TEXT_DEFAULT);
@@ -3106,6 +3175,23 @@ static obs_properties_t *pyviz_properties(void *data)
 		obs_property_list_add_int(pl, "关闭", 0);
 		obs_property_list_add_int(pl, "图像（--image-add）", 1);
 		obs_property_list_add_int(pl, "文本（--text-add）", 2);
+		snprintf(key, sizeof key, "obj%d_name", k + 1);
+		obs_properties_add_text(os, key, "图层名（层级总览里显示）", OBS_TEXT_DEFAULT);
+		snprintf(key, sizeof key, "obj%d_layer", k + 1);
+		obs_property_t *ply = obs_properties_add_int(os, key,
+			"层级 layer（负=柱条之后，正=柱条之前，越大越前）", -50, 50, 1);
+		obs_property_set_long_description(ply,
+			"等于 PS 图层面板里的叠放次序：负层被频谱柱条遮挡，正层压在柱条上，"
+			"同一侧按数值从小到大绘制（大的在上）");
+		{
+			const char *ops[4] = {"top", "up", "dn", "bot"};
+			const char *labs[4] = {"置顶", "上移一层", "下移一层", "置底"};
+			for (int oq = 0; oq < 4; oq++) {
+				snprintf(key, sizeof key, "obj%d_%s", k + 1, ops[oq]);
+				obs_properties_add_button2(os, key, labs[oq],
+					pyviz_layer_click, d);
+			}
+		}
 		snprintf(key, sizeof key, "obj%d_path", k + 1);
 		obs_properties_add_text(os, key, "图像绝对路径", OBS_TEXT_DEFAULT);
 		snprintf(key, sizeof key, "obj%d_text", k + 1);
@@ -3208,6 +3294,42 @@ static bool pyviz_layout_click(obs_properties_t *props, obs_property_t *prop, vo
 	struct pyviz_data *d = (struct pyviz_data *)data;
 	if (d && d->source) pyviz_open_layout_editor(d->source);
 	return false;
+}
+
+/* 对象层级按钮：置顶 / 上移一层 / 下移一层 / 置底 */
+static bool pyviz_layer_click(obs_properties_t *props, obs_property_t *prop, void *data)
+{
+	(void)props;
+	struct pyviz_data *d = (struct pyviz_data *)data;
+	if (!d || !d->source) return false;
+	const char *nm = obs_property_name(prop);
+	if (!nm) return false;
+	const char *us = strrchr(nm, '_');
+	if (!us) return false;
+	int idx = atoi(nm + 3) - 1;
+	if (idx < 0 || idx >= PV_NOBJ) return false;
+
+	int lo = 999, hi = -999;
+	for (int k = 0; k < PV_NOBJ; k++) {
+		if (d->objs[k].kind <= 0) continue;
+		if (d->objs[k].layer < lo) lo = d->objs[k].layer;
+		if (d->objs[k].layer > hi) hi = d->objs[k].layer;
+	}
+	int nv = d->objs[idx].layer;
+	if (!strcmp(us + 1, "top")) nv = (hi > -999 ? hi : 0) + 1;
+	else if (!strcmp(us + 1, "bot")) nv = (lo < 999 ? lo : 0) - 1;
+	else if (!strcmp(us + 1, "up")) nv = d->objs[idx].layer + 1;
+	else if (!strcmp(us + 1, "dn")) nv = d->objs[idx].layer - 1;
+	if (nv > 50) nv = 50;
+	if (nv < -50) nv = -50;
+
+	obs_data_t *st = obs_source_get_settings(d->source);
+	char lk[64];
+	snprintf(lk, sizeof lk, "obj%d_layer", idx + 1);
+	obs_data_set_int(st, lk, nv);
+	obs_source_update(d->source, st);
+	obs_data_release(st);
+	return true;
 }
 
 struct obs_source_info pyviz_source = {
