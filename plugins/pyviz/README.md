@@ -183,3 +183,45 @@ cp frontend/obs $PREFIX/bin/obs
 | vibration | `VibrationMeter.py` | `radius 220/lowpass 120/window 50/release 0.5/peak-hold 1.5`，半圆刻度 + 指针 + 峰值 |
 
 渲染层新增：`pv_begin/pv_flush` 顶点色批处理（`data/poly.effect`，technique `Poly`）+ `pv_tri/pv_rect2/pv_disc/pv_band/pv_line/pv_rrect` 图元；文字用 `font_bits.h` 16×16 点阵（`draw_text` 惰性建纹理）。频谱/波形/电平全部来自 `on_audio` 收到的真实 PCM，不做任何伪造。
+
+## spec3d 画面元素 / 云台 / 蒙版（v0.5）
+
+对照 `Spectrum3DAudacious.py` 的 `render()` 补齐：
+
+- **底盘网格** `spec3d_grid`：格子数跟随 `bars × rows`，纵线 `bands+1` 条、横线 `rows+1` 条，线色＝当前渐变同色 `shade(0.32)`，与脚本 `--grid` 一致。
+- **五种渐变** `spec3d_gradient`：`linear (x+1)/2` / `radial √(x²+yn²)/√2` / `reflected |x|` / `diamond (|x|+|yn|)/2` / `angular atan2(yn,x)/2π`；另有 `hue_reverse`（t 取负）与 `flip_freq`（x_c 反号）。
+- **纵深透明蒙版** `mask_wb`：近端 alpha=1、远端 alpha=0（脚本 `white-to-black` 预设）；三点 `mask_near/mask_far/mask_mid` 可调，按 PS 色标中点语义两段线性插值。
+- **云台三轴** `rot_x/rot_y/rot_z`：按脚本 `project()` 的欧拉顺序 X→Y→Z 绕场景旋转。
+- 绘制顺序改为先远后近（`jj = n_used-1 → 0`），修正远排整片盖掉近排的问题；顶点增加 NaN/Inf 过滤。
+- 参数容器上限由 12 扩到 32，修掉第 13 项以后（`osc_period/yaw_offset/persp/x_span/depth/scale_*/y_offset`）被读成 0 的问题。
+
+## 对象层（`--image-add` / `--text-add`）
+
+属性页「对象层 1/2/3」每槽可放一张图或一段文本，语义照脚本 `_compose_object/_paint_object`：
+
+| 参数 | 含义 |
+|---|---|
+| `kind` | 0 关 / 1 图像 / 2 文本 |
+| `path` / `text` | 图像绝对路径 / 文本（点阵只支持 ASCII） |
+| `x y z` | 归一化位置，`y` 是纵深（0 近 1 远），`z` 是高度 |
+| `scale` | 图像宽度占画布比；`size` 文本字号 |
+| `alpha` | 透明度 |
+| `thick` | 挤出厚度，`solid` 让图像也挤出 |
+| `rot_x rot_y rot_z` | 对象自身三轴，`rot_z` 为屏幕平面内旋转 |
+| `clip` | 被柱条遮挡（在背景批次后画） |
+| `float` | 贴到最前，不参与遮挡（脚本 text-float） |
+
+贴图在渲染线程惰性加载；文本用内嵌 16×16 点阵。
+
+## 关键帧轨道（`-kp/-kt/-ktp/-kcb/-k-*`）
+
+每个对象一栏多行文本，一行一帧：
+
+```
+0 b:0.25,0.1,0.25,1 x=-0.3,y=0.2,rot-z=0
+3 l x=0.3,y=0.2,rot-z=180
+```
+
+- 第一列秒数，第二列类型：`l` 线性 / `b:x1,y1,x2,y2` 贝塞尔（cubic-bezier，缺省为 `0.25,0.1,0.25,1`）。
+- 属性可用 `x y z scale alpha thick size rot-x rot-y rot-z`，逗号分隔。
+- 与脚本 `_sample_keyframes` 同语义：每帧先从静态基线重置，段间曲线由**后一帧**类型决定，早于首帧取首帧、晚于末帧取末帧；时间源是内置媒体源的播放时间（秒）。

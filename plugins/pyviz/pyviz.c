@@ -15,6 +15,7 @@
 
 void pyviz_open_layout_editor(obs_source_t *src);
 #define MAX_MODS 13
+#define MAX_OBJS 3
 #define FFT_N 1024
 #define BANDS 96
 #define SPEC_HIST 36
@@ -164,6 +165,40 @@ const float DEF_RECT[MAX_MODS][4] = {
 	{0.78f, 0.36f, 0.19f, 0.34f},   /* vibration */
 };
 
+/* —— 脚本 --image-add / --text-add 的对象层 —— */
+#define PV_NOBJ 3
+#define PV_KFMAX 12
+#define PV_KF_PROPS 10
+#define PV_KF_FIELDS 10
+
+struct pv_kf {
+	float t;             /* 秒 */
+	int bez;             /* 1=贝塞尔段 */
+	float cb[4];         /* cubic-bezier x1,y1,x2,y2 */
+	int n;
+	int f[PV_KF_PROPS];  /* 字段 id */
+	float v[PV_KF_PROPS];
+};
+
+struct pv_obj {
+	int kind;            /* 0 关 / 1 图像 / 2 文本 */
+	char *path;          /* 图像绝对路径 */
+	char *text;          /* 文本内容 */
+	gs_texture_t *tex;
+	char *tex_path;      /* 已加载贴图对应的路径（变了就重载） */
+	float x, y, z;
+	float scale, size, alpha, thick;
+	float rot_x, rot_y, rot_z;   /* 对象自身三轴（obj-rot-x/y/z） */
+	float box_w;                 /* 文本换行宽度 */
+	int solid;                   /* 图像也做挤出 */
+	int clip;                    /* 被柱条遮挡（默认） */
+	int flt;                     /* 贴到最前，不参与遮挡 */
+	/* 关键帧轨道（脚本 -kp/-kt/-ktp/-kcb/-k-*） */
+	struct pv_kf kfv[PV_KFMAX];
+	int nkf;
+	float base[10];      /* 静态基线 x,y,z,scale,alpha,thick,size,rotx,roty,rotz */
+};
+
 struct pyviz_data {
 	obs_source_t *source;
 	obs_source_t *audio_src;
@@ -225,6 +260,8 @@ struct pyviz_data {
 	float rect[MAX_MODS][4]; /* x,y,w,h 归一化 */
 
 	uint32_t width, height;
+
+	struct pv_obj objs[MAX_OBJS];
 };
 
 /* 按 "模块id + 参数名" 取参数值，参数表顺序变了也不用改渲染代码 */
@@ -960,6 +997,9 @@ static float p3d_grad_t(int gt, float x, float yn)
 	return atan2f(yn, x) / (2.0f * (float)M_PI);
 }
 
+static void pv_begin(void);
+static void pv_flush(struct pyviz_data *d);
+
 static void poly_quad(struct pyviz_data *d, float *q, float r, float g, float b);
 
 /* 落一批顶点（超过顶点上限前分批，避免 65535 溢出） */
@@ -1127,9 +1167,362 @@ static void pv_rrect(struct pyviz_data *d, float x, float y, float w, float h, f
 	pv_band(d, x + r, y + h - r, 0.0f, r, (float)M_PI * 0.5f, (float)M_PI, c, 10);
 }
 
+
+/* ---------------- 对象层（脚本 --image-add / --text-add） ---------------- */
+
+static void pv_tex_quad(struct pyviz_data *d, gs_texture_t *tex, const float *q,
+			float alpha)
+{
+	(void)d;
+	if (!tex)
+		return;
+	gs_effect_t *e = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+	if (!e)
+		return;
+	gs_eparam_t *pimg = gs_effect_get_param_by_name(e, "image");
+	gs_eparam_t *pcol = gs_effect_get_param_by_name(e, "color");
+	gs_technique_t *tech = gs_effect_get_technique(e, "Draw");
+	if (!tech || !gs_technique_begin(tech))
+		return;
+	if (pimg)
+		gs_effect_set_texture(pimg, tex);
+	if (pcol) {
+		struct vec4 c;
+		vec4_set(&c, 1.0f, 1.0f, 1.0f, alpha);
+		gs_effect_set_vec4(pcol, &c);
+	}
+	if (gs_technique_begin_pass(tech, 0)) {
+		gs_render_start(true);
+		for (int k = 0; k < 4; k++) {
+			gs_texcoord((k == 1 || k == 2) ? 1.0f : 0.0f,
+				    (k >= 2) ? 1.0f : 0.0f, 0);
+			gs_vertex2f(q[k * 2], q[k * 2 + 1]);
+		}
+		gs_render_stop(GS_TRIS);
+		gs_technique_end_pass(tech);
+	}
+	gs_technique_end(tech);
+}
+
+static int pv_kf_field(const char *s, size_t len)
+{
+	if (!strncmp(s, "rot-x", len)) return 7;
+	if (!strncmp(s, "rot-y", len)) return 8;
+	if (!strncmp(s, "rot-z", len)) return 9;
+	if (!strncmp(s, "x", len)) return 0;
+	if (!strncmp(s, "y", len)) return 1;
+	if (!strncmp(s, "z", len)) return 2;
+	if (!strncmp(s, "scale", len)) return 3;
+	if (!strncmp(s, "alpha", len)) return 4;
+	if (!strncmp(s, "thick", len) || !strncmp(s, "thickness", len)) return 5;
+	if (!strncmp(s, "size", len)) return 6;
+	return -1;
+}
+
+/* 解析关键帧文本：每行 "<秒> <l|b:x1,y1,x2,y2> x=..,y=..,rot-z=.." */
+static void obj_parse_keys(struct pv_obj *o, const char *txt)
+{
+	o->nkf = 0;
+	if (!txt || !*txt)
+		return;
+	const char *p = txt;
+	while (*p && o->nkf < PV_KFMAX) {
+		while (*p == '\n' || *p == '\r' || *p == ' ' || *p == '\t') p++;
+		if (!*p) break;
+		float t = 0.0f;
+		char *end = NULL;
+		t = strtof(p, &end);
+		if (end == p) { while (*p && *p != '\n') p++; continue; }
+		p = end;
+		while (*p == ' ' || *p == '\t') p++;
+		struct pv_kf *k = &o->kfv[o->nkf];
+		k->n = 0;
+		k->bez = 0;
+		k->t = t;
+		k->cb[0] = 0.25f; k->cb[1] = 0.1f; k->cb[2] = 0.25f; k->cb[3] = 1.0f;
+		if (*p == 'b') {
+			k->bez = 1;
+			p++;
+			if (*p == ':') {
+				p++;
+				for (int c = 0; c < 4; c++) {
+					char *e2 = NULL;
+					float val = strtof(p, &e2);
+					if (e2 == p) break;
+					k->cb[c] = val;
+					p = e2;
+					while (*p == ' ') p++;
+					if (*p == ',') p++;
+				}
+			}
+		} else {
+			while (*p && *p != ' ' && *p != '\t' && *p != '\n') p++;
+		}
+		while (*p == ' ' || *p == '\t') p++;
+		/* 属性组 */
+		while (*p && *p != '\n' && k->n < PV_KF_PROPS) {
+			while (*p == ' ' || *p == ',') p++;
+			const char *nm = p;
+			while (*p && *p != '=' && *p != ',' && *p != '\n' && *p != ' ') p++;
+			size_t nl = (size_t)(p - nm);
+			if (*p != '=') { while (*p && *p != ',' && *p != '\n') p++; continue; }
+			p++;
+			char *e3 = NULL;
+			float val = strtof(p, &e3);
+			if (e3 == p) { while (*p && *p != ',' && *p != '\n') p++; continue; }
+			p = e3;
+			int id = pv_kf_field(nm, nl);
+			if (id >= 0) {
+				k->f[k->n] = id;
+				k->v[k->n] = val;
+				k->n++;
+			}
+		}
+		o->nkf++;
+	}
+	/* 按时间排序（插入排序，最多 12 帧） */
+	for (int a = 1; a < o->nkf; a++) {
+		struct pv_kf tmp = o->kfv[a];
+		int b = a - 1;
+		while (b >= 0 && o->kfv[b].t > tmp.t) {
+			o->kfv[b + 1] = o->kfv[b];
+			b--;
+		}
+		o->kfv[b + 1] = tmp;
+	}
+}
+
+static float pv_bez_cubic(float u, const float *cb)
+{
+	float lo = 0.0f, hi = 1.0f, t = 0.0f;
+	if (u <= 0.0f) return 0.0f;
+	if (u >= 1.0f) return 1.0f;
+	for (int i = 0; i < 24; i++) {
+		t = (lo + hi) * 0.5f;
+		float x = 3.0f * (1.0f - t) * (1.0f - t) * t * cb[0] +
+			  3.0f * (1.0f - t) * t * t * cb[2] + t * t * t;
+		if (x < u) lo = t; else hi = t;
+	}
+	float y = 3.0f * (1.0f - t) * (1.0f - t) * t * cb[1] +
+		  3.0f * (1.0f - t) * t * t * cb[3] + t * t * t;
+	if (y < 0.0f) y = 0.0f;
+	if (y > 1.0f) y = 1.0f;
+	return y;
+}
+
+static float *pv_obj_slot(struct pv_obj *o, int id)
+{
+	switch (id) {
+	case 0: return &o->x;
+	case 1: return &o->y;
+	case 2: return &o->z;
+	case 3: return &o->scale;
+	case 4: return &o->alpha;
+	case 5: return &o->thick;
+	case 6: return &o->size;
+	case 7: return &o->rot_x;
+	case 8: return &o->rot_y;
+	case 9: return &o->rot_z;
+	default: return NULL;
+	}
+}
+
+static float pv_kf_val(const struct pv_kf *k, int id, float basev)
+{
+	for (int i = 0; i < k->n; i++)
+		if (k->f[i] == id) return k->v[i];
+	return basev;
+}
+
+static void pv_kf_apply(struct pv_obj *o, const struct pv_kf *k)
+{
+	for (int i = 0; i < k->n; i++) {
+		float *sl = pv_obj_slot(o, k->f[i]);
+		if (sl) *sl = k->v[i];
+	}
+}
+
+/* 按媒体时间 t(秒) 采样对象关键帧；无关键帧则用静态值 */
+static void obj_sample(struct pv_obj *o, float t)
+{
+	if (o->nkf <= 0)
+		return;
+	for (int id = 0; id < PV_KF_FIELDS; id++) {
+		float *sl = pv_obj_slot(o, id);
+		if (sl) *sl = o->base[id];
+	}
+	if (t <= o->kfv[0].t) { pv_kf_apply(o, &o->kfv[0]); return; }
+	if (t >= o->kfv[o->nkf - 1].t) { pv_kf_apply(o, &o->kfv[o->nkf - 1]); return; }
+	for (int i = 0; i + 1 < o->nkf; i++) {
+		struct pv_kf *a = &o->kfv[i];
+		struct pv_kf *b = &o->kfv[i + 1];
+		if (t < a->t || t > b->t) continue;
+		float span = b->t - a->t;
+		float u = (span <= 1e-6f) ? 0.0f : (t - a->t) / span;
+		if (b->bez) u = pv_bez_cubic(u, b->cb);
+		for (int id = 0; id < PV_KF_FIELDS; id++) {
+			float va = pv_kf_val(a, id, o->base[id]);
+			float vb = pv_kf_val(b, id, o->base[id]);
+			float *sl = pv_obj_slot(o, id);
+			if (sl) *sl = va + (vb - va) * u;
+		}
+		return;
+	}
+}
+
+static void obj_load_settings(struct pyviz_data *d, obs_data_t *s)
+{
+	static const char *kk[4] = {"kx", "ky", "krot", "ka"};
+	(void)kk;
+	for (int k = 0; k < PV_NOBJ; k++) {
+		struct pv_obj *o = &d->objs[k];
+		char key[64];
+		snprintf(key, sizeof key, "obj%d_kind", k + 1);
+		o->kind = (int)obs_data_get_int(s, key);
+		snprintf(key, sizeof key, "obj%d_path", k + 1);
+		const char *pth = obs_data_get_string(s, key);
+		if (!pth) pth = "";
+		if (!o->path || strcmp(o->path, pth)) {
+			bfree(o->path);
+			o->path = bstrdup(pth);
+		}
+		snprintf(key, sizeof key, "obj%d_text", k + 1);
+		const char *txt = obs_data_get_string(s, key);
+		if (!txt) txt = "";
+		if (!o->text || strcmp(o->text, txt)) {
+			bfree(o->text);
+			o->text = bstrdup(txt);
+		}
+		snprintf(key, sizeof key, "obj%d_x", k + 1); o->x = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_y", k + 1); o->y = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_z", k + 1); o->z = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_scale", k + 1); o->scale = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_size", k + 1); o->size = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_alpha", k + 1); o->alpha = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_thick", k + 1); o->thick = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_rot_x", k + 1); o->rot_x = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_rot_y", k + 1); o->rot_y = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_rot_z", k + 1); o->rot_z = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_box_w", k + 1); o->box_w = (float)obs_data_get_double(s, key);
+		snprintf(key, sizeof key, "obj%d_solid", k + 1); o->solid = obs_data_get_bool(s, key) ? 1 : 0;
+		snprintf(key, sizeof key, "obj%d_clip", k + 1); o->clip = obs_data_get_bool(s, key) ? 1 : 0;
+		snprintf(key, sizeof key, "obj%d_float", k + 1); o->flt = obs_data_get_bool(s, key) ? 1 : 0;
+
+		o->base[0] = o->x; o->base[1] = o->y; o->base[2] = o->z;
+		o->base[3] = o->scale; o->base[4] = o->alpha; o->base[5] = o->thick;
+		o->base[6] = o->size; o->base[7] = o->rot_x; o->base[8] = o->rot_y;
+		o->base[9] = o->rot_z;
+
+		snprintf(key, sizeof key, "obj%d_keys", k + 1);
+		obj_parse_keys(o, obs_data_get_string(s, key));
+		/* 纹理必须在图形线程创建，这里只记录路径，实际加载放到渲染时 */
+	}
+}
+
+static void obj_draw(struct pyviz_data *d, struct pv_obj *o, float w, float h,
+		     float yaw, const float *cf);
+
+/* 纹理惰性加载：必须在图形线程（渲染时）调用 */
+static void obj_ensure_tex(struct pv_obj *o)
+{
+	if (o->kind != 1)
+		return;
+	if (!o->tex || !o->tex_path || strcmp(o->tex_path, o->path ? o->path : "")) {
+		if (o->tex) {
+			gs_texture_destroy(o->tex);
+			o->tex = NULL;
+		}
+		if (o->path && *o->path)
+			o->tex = gs_texture_create_from_file(o->path);
+		bfree(o->tex_path);
+		o->tex_path = bstrdup(o->path ? o->path : "");
+	}
+}
+
+/* 按当前媒体时间采样关键帧后再画 */
+static void obj_draw_k(struct pyviz_data *d, int k, float w, float h, float yaw,
+		       const float *cf, float tsec)
+{
+	struct pv_obj *src = &d->objs[k];
+	if (src->kind <= 0)
+		return;
+	obj_ensure_tex(src);
+	struct pv_obj oc = *src;
+	obj_sample(&oc, tsec);
+	obj_draw(d, &oc, w, h, yaw, cf);
+}
+
+static void obj_draw(struct pyviz_data *d, struct pv_obj *o, float w, float h,
+		     float yaw, const float *cf)
+{
+	if (o->kind <= 0)
+		return;
+	float sx, sy, dep;
+	p3d_project2(o->x, o->y, o->z, w, h, yaw, cf, &sx, &sy, &dep);
+	float pers = 1.0f / (1.0f + dep * cf[5]);
+	if (pers < 0.05f || pers > 20.0f)
+		return;
+
+	if (o->kind == 2) {
+		/* 文本：点阵字按透视倍率缩放，居中于投影点 */
+		if (!o->text || !*o->text)
+			return;
+		int len = (int)strlen(o->text);
+		float size = o->size * pers;
+		if (size < 4.0f) size = 4.0f;
+		float tw = size * 0.62f * 1.78f * (float)(len > 0 ? len : 1);
+		draw_text(d, o->text, sx - tw * 0.5f, sy - size * 0.5f, size, 1, 0);
+		return;
+	}
+
+	if (!o->tex)
+		return;
+	float tw = (float)gs_texture_get_width(o->tex);
+	float th = (float)gs_texture_get_height(o->tex);
+	if (tw < 1.0f) tw = 1.0f;
+	float iw = w * o->scale * pers;
+	float ih = iw * th / tw;
+	float q[8] = {sx - iw * 0.5f, sy - ih * 0.5f, sx + iw * 0.5f, sy - ih * 0.5f,
+		      sx + iw * 0.5f, sy + ih * 0.5f, sx - iw * 0.5f, sy + ih * 0.5f};
+
+	/* obj-rot-z 在脚本里是屏幕平面内旋转（im.rotate） */
+	if (o->rot_z != 0.0f) {
+		float a = o->rot_z * (float)M_PI / 180.0f;
+		float ca = cosf(a), sa = sinf(a);
+		for (int i = 0; i < 4; i++) {
+			float dx = q[i * 2] - sx, dy = q[i * 2 + 1] - sy;
+			q[i * 2] = sx + dx * ca - dy * sa;
+			q[i * 2 + 1] = sy + dx * sa + dy * ca;
+		}
+	}
+
+	/* 沿纵深挤出：脚本 thickness>0 且（文本 或 solid）时做侧面/背面 */
+	if (o->thick > 0.0f && o->solid) {
+		float bx, by, bdep;
+		p3d_project2(o->x, o->y + o->thick, o->z, w, h, yaw, cf, &bx, &by, &bdep);
+		float bq[8] = {bx - iw * 0.5f, by - ih * 0.5f, bx + iw * 0.5f, by - ih * 0.5f,
+			       bx + iw * 0.5f, by + ih * 0.5f, bx - iw * 0.5f, by + ih * 0.5f};
+		const float sh[4] = {0.5f, 0.66f, 0.58f, 0.45f};
+		pv_begin();
+		for (int i = 0; i < 4; i++) {
+			int i2 = (i + 1) % 4;
+			float fq[8] = {q[i * 2], q[i * 2 + 1], q[i2 * 2], q[i2 * 2 + 1],
+				       bq[i2 * 2], bq[i2 * 2 + 1], bq[i * 2], bq[i * 2 + 1]};
+			poly_quad(d, fq, 0.78f * sh[i] * o->alpha, 0.78f * sh[i] * o->alpha, 0.82f * sh[i] * o->alpha);
+		}
+		poly_quad(d, bq, 0.25f * o->alpha, 0.25f * o->alpha, 0.27f * o->alpha);
+		pv_flush(d);
+	}
+	pv_tex_quad(d, o->tex, q, o->alpha);
+}
+
 static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float h)
 {
 	(void)x; (void)y;
+	int64_t oms = d->media ? obs_source_media_get_time(d->media) : 0;
+	float osec = (float)(oms / 1000.0);
+	if (osec <= 0.0f)
+		osec = (float)(obs_get_total_frames()) / 30.0f;
 	if (!d->poly)
 		return;
 	int bands = (int)par(d, "spec3d", "bars");
@@ -1188,6 +1581,14 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 		poly_quad(d, bgq, bg_r, bg_g, bg_b);
 		vc += 6;
 	}
+	p3d_emit(d, &vc);   /* 先落背景，腾出批次给对象层 */
+
+	/* 背景层对象（会被柱条遮挡的那批） */
+	for (int k = 0; k < PV_NOBJ; k++) {
+		if (d->objs[k].kind > 0 && !d->objs[k].flt && d->objs[k].clip)
+			obj_draw_k(d, k, w, h, yaw, cf, osec);
+	}
+	gs_render_start(true);
 
 	/* 底盘网格：格子数跟随频谱墙（横向 bands 列、纵深 rows 排），线色跟随渐变压暗 0.32 */
 	if (grid) {
@@ -1319,6 +1720,12 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 		}
 	}
 	p3d_emit(d, &vc);
+
+	/* 前景层对象（text-float，不被遮挡） */
+	for (int k = 0; k < PV_NOBJ; k++) {
+		if (d->objs[k].kind > 0 && (d->objs[k].flt || !d->objs[k].clip))
+			obj_draw_k(d, k, w, h, yaw, cf, osec);
+	}
 
 	/* 左上角标题（脚本 draw.text((24,22))） */
 	draw_text(d, "AUDACIOUS 3D SPECTRUM", 24.0f, 22.0f, 16.0f, 1, 0);
@@ -2168,6 +2575,7 @@ static void load_settings(struct pyviz_data *d, obs_data_t *s)
 				: obs_data_get_double(s, pk);
 		}
 	}
+	obj_load_settings(d, s);
 	int nbv = (int)d->mp[1][0];   /* spec2d.bands（spec2d 参数表第 1 项） */
 	if (nbv < 8) nbv = 8;
 	if (nbv > BANDS) nbv = BANDS;
@@ -2383,6 +2791,12 @@ static void *pyviz_create(obs_data_t *settings, obs_source_t *source)
 static void pyviz_destroy(void *data)
 {
 	struct pyviz_data *d = (struct pyviz_data *)data;
+	for (int k = 0; k < PV_NOBJ; k++) {
+		if (d->objs[k].tex) gs_texture_destroy(d->objs[k].tex);
+		bfree(d->objs[k].path);
+		bfree(d->objs[k].text);
+		bfree(d->objs[k].tex_path);
+	}
 	if (d->media) {
 		obs_source_remove_audio_capture_callback(d->media, on_audio, d);
 		obs_source_dec_active(d->media);
@@ -2473,6 +2887,59 @@ static obs_properties_t *pyviz_properties(void *data)
 	obs_properties_add_button2(msub, "media_pp", "播放 / 暂停", pyviz_media_pp, d);
 	obs_properties_add_button2(msub, "media_stop", "停止", pyviz_media_stop, d);
 	obs_properties_add_group(p, "media_grp", "媒体源（内置原版）", OBS_GROUP_CHECKABLE, msub);
+
+	/* 对象层：对应脚本 --image-add / --text-add（obj-rot-* / thickness / solid / clip） */
+	for (int k = 0; k < PV_NOBJ; k++) {
+		char gname[32], key[64];
+		snprintf(gname, sizeof gname, "对象层 %d", k + 1);
+		obs_properties_t *os = obs_properties_create();
+		snprintf(key, sizeof key, "obj%d_kind", k + 1);
+		obs_property_t *pl = obs_properties_add_list(os, key, "类型",
+			OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+		obs_property_list_add_int(pl, "关闭", 0);
+		obs_property_list_add_int(pl, "图像（--image-add）", 1);
+		obs_property_list_add_int(pl, "文本（--text-add）", 2);
+		snprintf(key, sizeof key, "obj%d_path", k + 1);
+		obs_properties_add_text(os, key, "图像绝对路径", OBS_TEXT_DEFAULT);
+		snprintf(key, sizeof key, "obj%d_text", k + 1);
+		obs_properties_add_text(os, key, "文本内容", OBS_TEXT_DEFAULT);
+		snprintf(key, sizeof key, "obj%d_x", k + 1);
+		obs_properties_add_float_slider(os, key, "位置 x（-1..1）", -1.0, 1.0, 0.01);
+		snprintf(key, sizeof key, "obj%d_y", k + 1);
+		obs_properties_add_float_slider(os, key, "位置 y（0..1 纵深）", 0.0, 1.0, 0.01);
+		snprintf(key, sizeof key, "obj%d_z", k + 1);
+		obs_properties_add_float_slider(os, key, "高度 z", 0.0, 1.5, 0.01);
+		snprintf(key, sizeof key, "obj%d_scale", k + 1);
+		obs_properties_add_float_slider(os, key, "图像宽度比 scale", 0.02, 1.0, 0.01);
+		snprintf(key, sizeof key, "obj%d_size", k + 1);
+		obs_properties_add_float_slider(os, key, "文本字号 size", 8.0, 120.0, 1.0);
+		snprintf(key, sizeof key, "obj%d_alpha", k + 1);
+		obs_properties_add_float_slider(os, key, "透明度 alpha", 0.0, 1.0, 0.01);
+		snprintf(key, sizeof key, "obj%d_thick", k + 1);
+		obs_properties_add_float_slider(os, key, "挤出厚度 thickness", 0.0, 0.5, 0.01);
+		snprintf(key, sizeof key, "obj%d_rot_x", k + 1);
+		obs_properties_add_float_slider(os, key, "obj-rot-x", -180.0, 180.0, 1.0);
+		snprintf(key, sizeof key, "obj%d_rot_y", k + 1);
+		obs_properties_add_float_slider(os, key, "obj-rot-y", -180.0, 180.0, 1.0);
+		snprintf(key, sizeof key, "obj%d_rot_z", k + 1);
+		obs_properties_add_float_slider(os, key, "obj-rot-z（平面内旋转）", -180.0, 180.0, 1.0);
+		snprintf(key, sizeof key, "obj%d_box_w", k + 1);
+		obs_properties_add_float_slider(os, key, "文本换行宽度 box-w", 0.0, 1.0, 0.01);
+		snprintf(key, sizeof key, "obj%d_solid", k + 1);
+		obs_properties_add_bool(os, key, "图像也做挤出（solid）");
+		snprintf(key, sizeof key, "obj%d_clip", k + 1);
+		obs_properties_add_bool(os, key, "被柱条遮挡（clip）");
+		snprintf(key, sizeof key, "obj%d_float", k + 1);
+		obs_properties_add_bool(os, key, "贴到最前（text-float）");
+		snprintf(key, sizeof key, "obj%d_keys", k + 1);
+		obs_property_t *pk = obs_properties_add_text(os, key,
+			"关键帧（每行：秒 类型 属性）\n例：0 b:0.25,0.1,0.25,1 x=-0.3,y=0.2\n3 l x=0.3,y=0.2,rot-z=180",
+			OBS_TEXT_MULTILINE);
+		obs_property_set_long_description(pk,
+			"类型 l=线性，b:x1,y1,x2,y2=贝塞尔；属性 x y z scale alpha thick size rot-x rot-y rot-z；"
+			"段间曲线由后一帧决定，早于首帧取首帧、晚于末帧取末帧");
+		obs_properties_add_group(p, gname, gname, OBS_GROUP_NORMAL, os);
+	}
 	for (int i = 0; i < MAX_MODS; i++) {
 		char k[64];
 		snprintf(k, sizeof k, "on_%s", MODS[i].id);
