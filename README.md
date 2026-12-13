@@ -1,4 +1,8 @@
-# OBS-Studio-For-Termux
+# Python Audio to Video Visualizer Tools · OBS Edition
+
+> 缩写 **PATVVT · OBS Edition**。仓库原名 `OBS-Studio-For-Termux`，GitHub 已重命名，旧链接会自动跳转。
+>
+> 一句话：把 `xxjsynjd/Python` 里那套音频可视化脚本，连同 OBS 原版媒体源的能力，装进一个 OBS 输入源（显示名 **媒体源(高级)**，源 ID `pyviz_source`）。
 
 把 OBS Studio 33.0.3 搬到 Android / Termux（aarch64，无 root）的源码补丁、自建输入源插件，以及编译好的 deb 包。
 

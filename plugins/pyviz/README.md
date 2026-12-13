@@ -1,5 +1,7 @@
 # pyviz —— 媒体源(高级)
 
+**Python Audio to Video Visualizer Tools · OBS Edition（PATVVT · OBS Edition）** 的插件本体。
+
 把 **xxjsynjd/Python 音频可视化脚本** 做成一个 OBS 输入源，并把 **OBS 原版媒体源（`ffmpeg_source`）** 的能力整体融进来。
 
 - 源显示名：`媒体源(高级)`
