@@ -155,6 +155,11 @@ public:
 	float rc0[4] = {0, 0, 0, 0};
 	QPoint dragAt;
 
+	bool snapOn = true;    /* 吸附总开关（含吸附线） */
+	bool dockOn = false;   /* 停靠吸附：其他模块的边也参与吸附（无缝对接） */
+	float gvPos = -1.0f;   /* 当前吸附参考线（归一，<0 无） */
+	float ghPos = -1.0f;
+
 	std::function<void(int, QPoint)> onCtx;
 	int rot[MAX_MODS] = {};
 	float crop[MAX_MODS][4] = {};
@@ -307,6 +312,19 @@ protected:
 			hp.lineTo(r.right() - 2, r.bottom() - 10);
 			pr.drawPath(hp);
 		}
+		/* 吸附参考线：跟块一样的青色虚线，贯穿整个画布视口 */
+		if (snapOn && drag >= 0) {
+			pr.setPen(QPen(QColor(90, 225, 255), 1, Qt::DashLine));
+			if (gvPos >= 0.0f) {
+				int gx = b.x() + (int)(gvPos * (float)b.width());
+				pr.drawLine(gx, b.top(), gx, b.bottom());
+			}
+			if (ghPos >= 0.0f) {
+				int gy = b.y() + (int)(ghPos * (float)b.height());
+				pr.drawLine(b.left(), gy, b.right(), gy);
+			}
+			pr.setPen(Qt::NoPen);
+		}
 	}
 
 	/* 像普通窗口一样：拖块内=移动，拖四个角/四条边=缩放 */
@@ -392,6 +410,63 @@ protected:
 		if (y < 0) { if (dragMode == 3 || dragMode == 4 || dragMode == 6) h += y; y = 0; }
 		if (x + w > 1.0f) w = 1.0f - x;
 		if (y + h > 1.0f) h = 1.0f - y;
+
+		/* 吸附：拖整块时把左/中/右、上/中/下吸到画布中线边线或别的模块边 */
+		gvPos = ghPos = -1.0f;
+		if (snapOn && dragMode <= 1) {
+			float thr = 8.0f / (float)(b.width() ? b.width() : 1);
+			float thry = 8.0f / (float)(b.height() ? b.height() : 1);
+			float vx[3] = {x, x + w * 0.5f, x + w};
+			float hy[3] = {y, y + h * 0.5f, y + h};
+			float tg[64];
+			int nt = 0;
+			tg[nt++] = 0.0f;
+			tg[nt++] = 0.5f;
+			tg[nt++] = 1.0f;
+			if (dockOn) {
+				for (int i = 0; i < MAX_MODS && nt + 3 < 64; i++) {
+					if (!on[i] || i == drag) continue;
+					tg[nt++] = rc[i][0];
+					tg[nt++] = rc[i][0] + rc[i][2] * 0.5f;
+					tg[nt++] = rc[i][0] + rc[i][2];
+				}
+			}
+			float best = thr, bx = 0, bp = -1;
+			for (int a = 0; a < 3; a++)
+				for (int t = 0; t < nt; t++) {
+					float d = fabsf(vx[a] - tg[t]);
+					if (d < best) { best = d; bx = tg[t] - vx[a]; bp = tg[t]; }
+				}
+			if (bp >= 0) { x += bx; gvPos = bp; }
+
+			float tgy[64];
+			int ny = 0;
+			tgy[ny++] = 0.0f;
+			tgy[ny++] = 0.5f;
+			tgy[ny++] = 1.0f;
+			if (dockOn) {
+				for (int i = 0; i < MAX_MODS && ny + 3 < 64; i++) {
+					if (!on[i] || i == drag) continue;
+					tgy[ny++] = rc[i][1];
+					tgy[ny++] = rc[i][1] + rc[i][3] * 0.5f;
+					tgy[ny++] = rc[i][1] + rc[i][3];
+				}
+			}
+			float besty = thry, by = 0, bpy = -1;
+			for (int a = 0; a < 3; a++)
+				for (int t = 0; t < ny; t++) {
+					float d = fabsf(hy[a] - tgy[t]);
+					if (d < besty) { besty = d; by = tgy[t] - hy[a]; bpy = tgy[t]; }
+				}
+			if (bpy >= 0) { y += by; ghPos = bpy; }
+
+			if (x < 0) x = 0;
+			if (y < 0) y = 0;
+			if (x + w > 1.0f) x = 1.0f - w;
+			if (y + h > 1.0f) y = 1.0f - h;
+			if (x < 0) x = 0;
+			if (y < 0) y = 0;
+		}
 		rc[drag][0] = x; rc[drag][1] = y; rc[drag][2] = w; rc[drag][3] = h;
 		update();
 	}
@@ -401,7 +476,9 @@ protected:
 		if (drag >= 0) save();
 		drag = -1;
 		dragMode = 0;
+		gvPos = ghPos = -1.0f;
 		unsetCursor();
+		update();
 	}
 
 	void contextMenuEvent(QContextMenuEvent *e) override
@@ -418,6 +495,8 @@ public:
 	Canvas *canvas;
 	QListWidget *list;
 	QCheckBox *en;
+	QCheckBox *snapChk = nullptr;
+	QCheckBox *dockChk = nullptr;
 	QListWidgetItem *items[MAX_MODS];
 
 	LayoutDialog(obs_source_t *s) : src(s)
@@ -449,6 +528,19 @@ public:
 		left->addWidget(list);
 		en = new QCheckBox(QString::fromUtf8("显示选中模块"), this);
 		left->addWidget(en);
+
+		/* 左下角：吸附线 / 停靠吸附 */
+		snapChk = new QCheckBox(QString::fromUtf8("开启吸附线"), this);
+		snapChk->setChecked(true);
+		snapChk->setToolTip(QString::fromUtf8(
+			"拖动模块时把左/中/右、上/中/下吸到画布边线和 1/2 中线，命中位置画青色虚线"));
+		left->addWidget(snapChk);
+		dockChk = new QCheckBox(QString::fromUtf8("停靠吸附"), this);
+		dockChk->setChecked(false);
+		dockChk->setToolTip(QString::fromUtf8(
+			"除画布边线外，其他模块的左/中/右、上/中/下也作为吸附目标，松手即无缝贴靠"));
+		left->addWidget(dockChk);
+
 		root->addLayout(left, 1);
 
 		canvas = new Canvas(s, this);
@@ -461,6 +553,15 @@ public:
 			canvas->save();
 		});
 		connect(en, &QCheckBox::clicked, this, [this](bool) { canvas->update(); });
+		connect(snapChk, &QCheckBox::toggled, this, [this](bool v) {
+			canvas->snapOn = v;
+			if (!v) { canvas->gvPos = canvas->ghPos = -1.0f; }
+			canvas->update();
+		});
+		connect(dockChk, &QCheckBox::toggled, this, [this](bool v) {
+			canvas->dockOn = v;
+			canvas->update();
+		});
 		canvas->onCtx = [this](int i, QPoint gp) { popupAt(i, gp); };
 		applyFromList();
 	}
