@@ -31,7 +31,7 @@ struct mod_def {
 	const char *name;
 	const char *script;
 	int nparams;
-	struct param_def params[24];
+	struct param_def params[32];
 };
 
 /* 参数项直接对应各脚本的命令行参数 */
@@ -57,7 +57,7 @@ static const struct mod_def MODS[MAX_MODS] = {
 		{"release", "峰值回落 (s)", 0.4, 0, 2, false},
 		{"release_db", "回落触发 (dB)", 30, 0, 80, false},
 	}},
-	{"spec3d", "Spectrum3DAudacious", "Spectrum3DAudacious.py", 22, {
+	{"spec3d", "Spectrum3DAudacious", "Spectrum3DAudacious.py", 28, {
 		{"bars", "横向柱数", 28, 8, 64, false},
 		{"rows", "纵深层数", 36, 4, 96, false},
 		{"fmin", "最低频率 (Hz)", 40, 20, 200, false},
@@ -80,6 +80,12 @@ static const struct mod_def MODS[MAX_MODS] = {
 		{"scale_x", "横向缩放", 0.42, 0.1, 1, false},
 		{"scale_y", "纵向缩放", 0.32, 0.1, 1, false},
 		{"y_offset", "纵向位置", 0.68, 0, 1, false},
+		{"rot_x", "云台俯仰 rot-x (度)", 0, -180, 180, false},
+		{"rot_y", "云台偏航 rot-y (度)", 0, -180, 180, false},
+		{"rot_z", "云台翻滚 rot-z (度)", 0, -180, 180, false},
+		{"mask_near", "蒙版近端透明度", 1.0, 0, 1, false},
+		{"mask_far", "蒙版远端透明度", 0.0, 0, 1, false},
+		{"mask_mid", "蒙版插值中点", 0.5, 0, 1, false},
 	}},
 	{"osc", "Oscilloscope", "Oscilloscope.py", 5, {
 		{"points", "采样点数", 200, 64, 256, false},
@@ -206,7 +212,7 @@ struct pyviz_data {
 	int out_speakers;           /* 转发音频时用的声道布局（枚举值） */
 	int out_format;             /* 转发音频时用的采样格式（枚举值） */
 	uint32_t out_sr;
-	double mp[MAX_MODS][24];    /* 各模块脚本参数值 */
+	double mp[MAX_MODS][32];    /* 各模块脚本参数值 */
 	float wave[256];
 	int wave_n;
 
@@ -226,7 +232,7 @@ static double par(struct pyviz_data *d, const char *mid, const char *key)
 {
 	for (int i = 0; i < MAX_MODS; i++) {
 		if (strcmp(MODS[i].id, mid)) continue;
-		for (int q = 0; q < MODS[i].nparams && q < 24; q++)
+		for (int q = 0; q < MODS[i].nparams && q < 32; q++)
 			if (!strcmp(MODS[i].params[q].key, key))
 				return d->mp[i][q];
 		break;
@@ -890,10 +896,34 @@ static void p3d_project2(float x, float y, float z, float W, float H, float yaw,
 {
 	float x_span = cf[0], depth = cf[1], kx = cf[2], ky = cf[3];
 	float y_off = cf[4], persp = cf[5], pitch_d = cf[6], yaw_off = cf[7];
+	float rot_x = cf[8], rot_y = cf[9], rot_z = cf[10];
 
 	float wx = x * x_span;
 	float wy = (y - 0.5f) * depth;
 	float wz = z;
+
+	/* 脚本 project() 的静态三轴云台旋转，欧拉顺序 X → Y → Z */
+	if (rot_x != 0.0f) {
+		float ax = rot_x * (float)M_PI / 180.0f;
+		float cx = cosf(ax), sx = sinf(ax);
+		float ry = wy * cx - wz * sx;
+		float rz = wy * sx + wz * cx;
+		wy = ry; wz = rz;
+	}
+	if (rot_y != 0.0f) {
+		float ay = rot_y * (float)M_PI / 180.0f;
+		float cy = cosf(ay), sy = sinf(ay);
+		float rx = wx * cy + wz * sy;
+		float rz = -wx * sy + wz * cy;
+		wx = rx; wz = rz;
+	}
+	if (rot_z != 0.0f) {
+		float az = rot_z * (float)M_PI / 180.0f;
+		float cz = cosf(az), sz = sinf(az);
+		float rx = wx * cz - wy * sz;
+		float ry = wx * sz + wy * cz;
+		wx = rx; wy = ry;
+	}
 
 	float yaw_total = yaw + yaw_off * (float)M_PI / 180.0f;
 	float ca = cosf(yaw_total), sa = sinf(yaw_total);
@@ -1121,7 +1151,7 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 	float osc_period = (float)par(d, "spec3d", "osc_period");
 	if (osc_period < 0.5f) osc_period = 15.0f;
 	float osc_ang = (float)par(d, "spec3d", "osc_angle");
-	float cf[8] = {
+	float cf[11] = {
 		(float)par(d, "spec3d", "x_span"),
 		(float)par(d, "spec3d", "depth"),
 		(float)par(d, "spec3d", "scale_x"),
@@ -1130,6 +1160,9 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 		(float)par(d, "spec3d", "persp"),
 		(float)par(d, "spec3d", "pitch"),
 		(float)par(d, "spec3d", "yaw_offset"),
+		(float)par(d, "spec3d", "rot_x"),
+		(float)par(d, "spec3d", "rot_y"),
+		(float)par(d, "spec3d", "rot_z"),
 	};
 	if (cf[0] < 0.05f) cf[0] = 1.0f;
 	if (cf[1] < 0.05f) cf[1] = 1.6f;
@@ -1208,8 +1241,19 @@ static void render_spec3d(struct pyviz_data *d, float x, float y, float w, float
 		float *row = d->spec_hist[slot];
 		float alpha = 1.0f;
 		if (maskwb) {
-			/* --preset-type white-to-black：近端(0)不透明 → 远端(1)全透明 */
-			alpha = 1.0f - t_pos;
+			/* 等价 -p/-a/-l/-c 三点蒙版：近端 alpha_near、远端 alpha_far、
+			   两段以 mid 为中点的线性插值（PS 色标中点语义） */
+			float a_near = (float)par(d, "spec3d", "mask_near");
+			float a_far = (float)par(d, "spec3d", "mask_far");
+			float mid = (float)par(d, "spec3d", "mask_mid");
+			if (mid < 0.02f) mid = 0.02f;
+			if (mid > 0.98f) mid = 0.98f;
+			/* t_pos：0 最近排，1 最远排，与脚本 loc 一致 */
+			if (t_pos <= mid)
+				alpha = a_near + (a_far - a_near) * (0.5f * t_pos / mid);
+			else
+				alpha = a_near + (a_far - a_near) *
+					(0.5f + 0.5f * (t_pos - mid) / (1.0f - mid));
 			if (alpha < 0.0f) alpha = 0.0f;
 			if (alpha > 1.0f) alpha = 1.0f;
 		}
@@ -2058,7 +2102,7 @@ static void pyviz_get_defaults(obs_data_t *s)
 	obs_data_set_default_int(s, "width", 1920);
 	obs_data_set_default_int(s, "height", 1080);
 	for (int i = 0; i < MAX_MODS; i++) {
-	for (int q = 0; q < MODS[i].nparams && q < 24; q++) {
+	for (int q = 0; q < MODS[i].nparams && q < 32; q++) {
 		char pk[96];
 		snprintf(pk, sizeof pk, "%s_%s", MODS[i].id, MODS[i].params[q].key);
 		if (MODS[i].params[q].is_bool)
@@ -2116,7 +2160,7 @@ static void load_settings(struct pyviz_data *d, obs_data_t *s)
 	if (d->width < 16) d->width = 1920;
 	if (d->height < 16) d->height = 1080;
 	for (int i = 0; i < MAX_MODS; i++) {
-		for (int q = 0; q < MODS[i].nparams && q < 24; q++) {
+		for (int q = 0; q < MODS[i].nparams && q < 32; q++) {
 			char pk[96];
 			snprintf(pk, sizeof pk, "%s_%s", MODS[i].id, MODS[i].params[q].key);
 			d->mp[i][q] = MODS[i].params[q].is_bool
