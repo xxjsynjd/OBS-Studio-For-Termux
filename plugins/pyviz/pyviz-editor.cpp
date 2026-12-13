@@ -103,6 +103,9 @@ public:
 	QPoint dragAt;
 
 	std::function<void(int, QPoint)> onCtx;
+	int rot[MAX_MODS] = {0, 0, 0, 0, 0, 0, 0, 0};
+	float crop[MAX_MODS][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+				  {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
 
 	Canvas(obs_source_t *s, QWidget *parent = nullptr) : QWidget(parent), src(s)
 	{
@@ -118,6 +121,12 @@ public:
 			char k[64];
 			snprintf(k, sizeof k, "on_%s", MODS[i].id);
 			on[i] = obs_data_get_bool(st, k);
+			snprintf(k, sizeof k, "rot_%s", MODS[i].id);
+			rot[i] = (int)obs_data_get_int(st, k) & 3;
+			for (int c = 0; c < 4; c++) {
+				snprintf(k, sizeof k, "crop_%s_%d", MODS[i].id, c);
+				crop[i][c] = (float)obs_data_get_double(st, k);
+			}
 			for (int r = 0; r < 4; r++) {
 				char rk[64];
 				snprintf(rk, sizeof rk, "rect_%s_%d", MODS[i].id, r);
@@ -144,6 +153,12 @@ public:
 			char k[64];
 			snprintf(k, sizeof k, "on_%s", MODS[i].id);
 			obs_data_set_bool(st, k, on[i]);
+			snprintf(k, sizeof k, "rot_%s", MODS[i].id);
+			obs_data_set_int(st, k, rot[i]);
+			for (int c = 0; c < 4; c++) {
+				snprintf(k, sizeof k, "crop_%s_%d", MODS[i].id, c);
+				obs_data_set_double(st, k, crop[i][c]);
+			}
 			for (int r = 0; r < 4; r++) {
 				char rk[64];
 				snprintf(rk, sizeof rk, "rect_%s_%d", MODS[i].id, r);
@@ -192,6 +207,21 @@ protected:
 			pr.drawRect(r.adjusted(0, 0, -1, -1));
 			pr.drawText(r.adjusted(6, 2, -4, -2), Qt::AlignLeft | Qt::AlignVCenter,
 				    QString::fromUtf8(MODS[i].name));
+			if (rot[i])
+				pr.drawText(r.adjusted(6, 2, -4, -2), Qt::AlignRight | Qt::AlignVCenter,
+					    QString("%1°").arg(rot[i] * 90));
+			float cl = crop[i][0], ct = crop[i][1], cr = crop[i][2], cb = crop[i][3];
+			if (cl + ct + cr + cb > 0.0001f) {
+				QRectF inner = r.adjusted(r.width() * cl, r.height() * ct,
+							  -r.width() * cr, -r.height() * cb);
+				pr.setPen(QPen(QColor(255, 190, 60), 1, Qt::DashLine));
+				pr.drawRect(inner);
+				pr.setPen(QPen(QColor(255, 190, 60, 40), 1));
+				pr.setBrush(QColor(0, 0, 0, 90));
+				pr.drawRect(r.adjusted(0, 0, 0, 0));
+				pr.setBrush(Qt::NoBrush);
+				pr.setPen(QPen(QColor(120, 140, 170), 1));
+			}
 			pr.setPen(QColor(210, 220, 235, 180));
 			QPainterPath hp;
 			hp.moveTo(r.right() - 10, r.bottom() - 2);
@@ -397,11 +427,62 @@ public:
 		connect(geo, &QAction::triggered, this, [this, idx]() { editGeometry(idx); });
 		QAction *vis = menu.addAction(QString::fromUtf8("显示 / 隐藏该模块"));
 		connect(vis, &QAction::triggered, this, [this, idx]() { toggleVisible(idx); });
+		QMenu *rm = menu.addMenu(QString::fromUtf8("旋转"));
+		const char *deg[4] = {"0°", "90°", "180°", "270°"};
+		for (int k = 0; k < 4; k++) {
+			QAction *a = rm->addAction(QString::fromUtf8(deg[k]));
+			a->setCheckable(true);
+			a->setChecked(canvas->rot[idx] == k);
+			connect(a, &QAction::triggered, this, [this, idx, k]() {
+				canvas->rot[idx] = k;
+				canvas->update();
+				canvas->save();
+			});
+		}
+		QMenu *am = menu.addMenu(QString::fromUtf8("对齐到画布"));
+		const char *grid[9] = {"左上", "上", "右上", "左", "居中", "右", "左下", "下", "右下"};
+		for (int k = 0; k < 9; k++) {
+			QAction *a = am->addAction(QString::fromUtf8(grid[k]));
+			connect(a, &QAction::triggered, this, [this, idx, k]() {
+				float mg = 0.02f;
+				float w = canvas->rcV(idx, 2), h = canvas->rcV(idx, 3);
+				int cx = k % 3, cy = k / 3;
+				float x = cx == 0 ? mg : (cx == 1 ? (1.0f - w) * 0.5f : 1.0f - w - mg);
+				float y = cy == 0 ? mg : (cy == 1 ? (1.0f - h) * 0.5f : 1.0f - h - mg);
+				if (x < 0) x = 0;
+				if (y < 0) y = 0;
+				canvas->setRect(idx, x, y, w, h);
+				canvas->save();
+			});
+		}
+		QAction *cr = menu.addAction(QString::fromUtf8("裁剪（左/上/右/下）…"));
+		connect(cr, &QAction::triggered, this, [this, idx]() { editCrop(idx); });
+		QAction *fill = menu.addAction(QString::fromUtf8("铺满画布"));
+		connect(fill, &QAction::triggered, this, [this, idx]() {
+			canvas->setRect(idx, 0.0f, 0.0f, 1.0f, 1.0f);
+			canvas->save();
+		});
 		menu.addSeparator();
 		QAction *all = menu.addAction(QString::fromUtf8("全部复位为默认"));
 		connect(all, &QAction::triggered, this, [this, idx]() { reset(idx); });
 		obs_data_release(st);
 		menu.exec(gp);
+	}
+
+	void editCrop(int idx)
+	{
+		Canvas *c = canvas;
+		const char *lbl[4] = {"左边", "上边", "右边", "下边"};
+		for (int k = 0; k < 4; k++) {
+			bool ok = false;
+			double v = QInputDialog::getDouble(this, QString::fromUtf8("裁剪比例"),
+				QString::fromUtf8(lbl[k]) + QString::fromUtf8("（0~0.45，0=不裁）"),
+				c->crop[idx][k], 0.0, 0.45, 3, &ok);
+			if (!ok) return;
+			c->crop[idx][k] = (float)v;
+		}
+		c->update();
+		c->save();
 	}
 
 	void editGeometry(int idx)
