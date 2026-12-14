@@ -44,7 +44,7 @@ VIAddVersionKey "LegalCopyright" "GPL-2.0"
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "安装 ${APPNAME}"
-!define MUI_WELCOMEPAGE_TEXT "这个向导会把「媒体源(高级)」（音频可视化，源 ID pyviz_source）装进 OBS Studio。$\r$\n$\r$\n装好后 OBS 里 来源 -> + -> 媒体源(高级)，13 个可视化模块开箱可用。$\r$\n$\r$\n插件目录：$\r$\n$INSTDIR$\r$\n$\r$\n说明：Windows 版不含 Qt 布局编辑器，「编辑界面布局」入口不可用；可视化与属性页全部正常。"
+!define MUI_WELCOMEPAGE_TEXT "这个向导会把「媒体源(高级)」（音频可视化，源 ID pyviz_source）装进 OBS Studio。$\r$\n$\r$\n装好后 OBS 里 来源 -> + -> 媒体源(高级)，13 个可视化模块开箱可用。$\r$\n$\r$\n插件目录：$\r$\n$INSTDIR$\r$\n$\r$\n布局编辑器为 Win32 原生实现（不依赖 Qt）：属性页里点「编辑界面布局...」直接打开，可拖拽/缩放/吸附/改层级。"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -87,7 +87,7 @@ Section "OBS 插件（必需）" SEC_CORE
   File /r "${DATA}\*.*"
   SetOutPath "$INSTDIR"
   FileOpen $9 "$INSTDIR\安装说明.txt" w
-  FileWriteUTF16LE $9 "pyviz 音频可视化（OBS 插件）v${VER} —— Windows x64$\r$\n$\r$\n1. 已装到：$INSTDIR$\r$\n   bin\64bit\pyviz.dll + data\pyviz\（effect 与语言文件）$\r$\n2. 重启 OBS（完全退出再打开）$\r$\n3. 来源 -> + -> 媒体源(高级)，选媒体文件后调可视化参数$\r$\n$\r$\n注意：Windows 版不含 Qt 布局编辑器，「编辑界面布局」不可用；$\r$\n可视化本身、属性页、13 个模块全部正常。$\r$\n$\r$\n若 OBS 提示加载失败，把日志 %APPDATA%\obs-studio\logs\ 最新文件发到$\r$\nhttps://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition/issues$\r$\n$\r$\nGPL-2.0 许可，源码同上仓库。$\r$\n"
+  FileWriteUTF16LE $9 "pyviz 音频可视化（OBS 插件）v${VER} —— Windows x64$\r$\n$\r$\n1. 已装到：$INSTDIR$\r$\n   bin\64bit\pyviz.dll + data\pyviz\（effect 与语言文件）$\r$\n2. 重启 OBS（完全退出再打开）$\r$\n3. 来源 -> + -> 媒体源(高级)，选媒体文件后调可视化参数$\r$\n$\r$\n布局编辑器：属性页「编辑界面布局...」打开 Win32 原生编辑器（无 Qt 依赖），$\r$\n可拖拽/8向缩放/吸附/层级(上·下·顶·底)/旋转/九宫格对齐/铺满/复位；$\r$\n回车保存、Esc 取消回滚。参数编辑与裁剪四边仍走属性页。$\r$\n$\r$\n若 OBS 提示加载失败，把日志 %APPDATA%\obs-studio\logs\ 最新文件发到$\r$\nhttps://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition/issues$\r$\n$\r$\nGPL-2.0 许可，源码同上仓库。$\r$\n"
   FileClose $9
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
