@@ -1,5 +1,7 @@
 # OBS Studio for Termux（aarch64）
 
+> 作者：**沈诗淳**（GitHub [`xxjsynjd`](https://github.com/xxjsynjd)）· 全网 ID「信息技术疑难解答」· 2006 年生 · 江苏商贸职业学院
+
 > 仓库名就叫 **OBS-Studio-For-Termux**。曾经被改名成 `PATVVT · OBS Edition` 导致不好找，已改回；旧链接由 GitHub 自动跳转。
 >
 > **pyviz（音频可视化输入源「媒体源(高级)」）已拆到独立仓库**：https://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition

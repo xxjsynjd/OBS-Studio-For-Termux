@@ -19,6 +19,9 @@
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 2 of the License, or
  * (at your option) any later version.
+ *
+ * 作者 / Author：沈诗淳（xxjsynjd） <https://github.com/xxjsynjd>
+ * 主页 / 跨平台 ID：信息技术疑难解答 · 项目：CamStream / LanCast / OBS-Studio-For-Termux
  */
 
 #include <obs-module.h>

@@ -12,6 +12,9 @@
  *      —— 每帧格式 [4 字节大端长度][JPEG 数据]，适合自写服务端。
  *
  * 解码后统一按 BGRA 送进 OBS（Termux 这套 EGL 上 I420 三平面纹理建不出来）。
+ *
+ * 作者 / Author：沈诗淳（xxjsynjd） <https://github.com/xxjsynjd>
+ * 主页 / 跨平台 ID：信息技术疑难解答 · 项目：CamStream / LanCast / OBS-Studio-For-Termux
  */
 
 #include <sys/stat.h>	/* Windows 下 util/platform.h 需要先有 struct stat */
