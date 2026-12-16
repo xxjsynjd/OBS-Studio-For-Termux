@@ -1,0 +1,64 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;   // live：上游实时帧
+uniform texture2d frozen;  // snapshot：冻结那一瞬间的快照
+uniform float maskLeft;    // 0 = 不裁
+uniform float maskRight;
+uniform float maskTop;
+uniform float maskBottom;
+uniform float mixAlpha;    // alpha 里 live 的权重：0=全冻，1=完全 live
+uniform float mixRGB;      // RGB 里 live 的权重：0=整帧冻结，1=只锁 alpha
+
+sampler_state def_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+sampler_state frz_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertInOut VSDefault(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = vert_in.uv;
+	return vert_out;
+}
+
+float4 PSDrawMix(VertInOut vert_in) : TARGET
+{
+	// 遮罩：四个值全 0 表示不裁
+	float inMask = 1.0;
+	if (maskLeft + maskRight + maskTop + maskBottom > 0.0) {
+		if (vert_in.uv.x < maskLeft || (1.0 - vert_in.uv.x) < maskRight ||
+		    vert_in.uv.y < maskTop || (1.0 - vert_in.uv.y) < maskBottom)
+			inMask = 0.0;
+	}
+	if (inMask <= 0.0)
+		return float4(0.0, 0.0, 0.0, 0.0);
+
+	float4 live = image.Sample(def_sampler, vert_in.uv);
+	float4 snap = frozen.Sample(frz_sampler, vert_in.uv);
+
+	float3 rgb = lerp(snap.rgb, live.rgb, mixRGB);
+	float a = lerp(snap.a, live.a, mixAlpha);
+
+	return float4(rgb, a);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDrawMix(vert_in);
+	}
+}
