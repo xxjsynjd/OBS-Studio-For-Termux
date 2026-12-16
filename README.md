@@ -6,6 +6,12 @@
 >
 > **pyviz（音频可视化输入源「媒体源(高级)」）已拆到独立仓库**：https://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition
 > 本仓库只留 OBS 本体相关：源码补丁、Termux 缺的输入源（termux-camera / termux-mic / pulse-system-audio）、打包与 deb。
+> **改造 / 修复 / 自研的五个滤镜已各自拆成独立仓库**：
+> [obs-freeze-filter](https://github.com/xxjsynjd/obs-freeze-filter) ·
+> [obs-detect-filter](https://github.com/xxjsynjd/obs-detect-filter) ·
+> [obs-mask-alpha](https://github.com/xxjsynjd/obs-mask-alpha) ·
+> [obs-background-filter-fix](https://github.com/xxjsynjd/obs-background-filter-fix) ·
+> [obs-yolo-mask](https://github.com/xxjsynjd/obs-yolo-mask)
 
 > 缩写 **PATVVT · OBS Edition**。仓库原名 `OBS-Studio-For-Termux`，GitHub 已重命名，旧链接会自动跳转。
 >
