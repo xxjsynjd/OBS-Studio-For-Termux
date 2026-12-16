@@ -1,4 +1,9 @@
-# Python Audio to Video Visualizer Tools · OBS Edition
+# OBS Studio for Termux（aarch64）
+
+> 仓库名就叫 **OBS-Studio-For-Termux**。曾经被改名成 `PATVVT · OBS Edition` 导致不好找，已改回；旧链接由 GitHub 自动跳转。
+>
+> **pyviz（音频可视化输入源「媒体源(高级)」）已拆到独立仓库**：https://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition
+> 本仓库只留 OBS 本体相关：源码补丁、Termux 缺的输入源（termux-camera / termux-mic / pulse-system-audio）、打包与 deb。
 
 > 缩写 **PATVVT · OBS Edition**。仓库原名 `OBS-Studio-For-Termux`，GitHub 已重命名，旧链接会自动跳转。
 >
