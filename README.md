@@ -190,7 +190,7 @@ bash packaging/build-deb.sh
 | 04 | `libobs/util/platform.c` | bionic没有C11的`timespec_get` |
 | 05 | `libobs/util/threading-posix.c` | `os_set_thread_name()` 只在`__GLIBC__`下实现，Android上函数体为空触发`-Werror` |
 | 06 | `libobs-opengl/gl-x11-egl.c` | Android EGL头把`EGLNativeWindowType`定义成`struct ANativeWindow*`，传`xcb_window_t`编译不过 |
-| 07 | `plugins/linux-v4l2/v4l2-output.c` | bionic既无 `versionsort` 也无 `strverscmp`，自写自然排序 |
+| 07 | `plugins/linux-v4l2/v4l2-output.c` | bionic既无`versionsort`也无`strverscmp`，自写自然排序 |
 | 08 | `plugins/linux-capture/CMakeLists.txt` | Termux的`sys/shm.h`把`shmget`宏替换成`libandroid_shmget`，不链接就加载失败 |
 | 09 | `plugins/linux-capture/xcomposite-input.c` | OBS 33只剩EGL后端，Termux的mesa EGL不支持`EGL_NATIVE_PIXMAP_KHR`；另Firefox把内容画在覆盖父窗口的子窗口里 |
 | 10 | `plugins/obs-nvenc/CMakeLists.txt` | 自测子目录与ffnvcodec 13.1的NVML头结构体冲突 |
