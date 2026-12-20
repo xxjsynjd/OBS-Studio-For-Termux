@@ -25,7 +25,7 @@ Termux官方源里的`obs-studio`是给x86-64编的，在ARM设备上直接`Segm
 
 | 项目 | 值 |
 |---|---|
-| 设备 | 小米平板 2410CRP4CC |
+| 设备 | 小米平板2410CRP4CC |
 | 系统 | Android(无root) |
 | 环境 | Termux+X11(Termux:X11/VNC)，aarch64 |
 | OBS | 33.0.3(tag`33.0.3`)，版本串`OBS Studio - 33.0.3-modified` |
@@ -33,7 +33,7 @@ Termux官方源里的`obs-studio`是给x86-64编的，在ARM设备上直接`Segm
 
 ## 四个自建输入源
 
-| 插件 | 源 ID | 说明 |
+| 插件 | 源ID | 说明 |
 |---|---|---|
 | `termux-camera` | `termux_camera_source` | 后台线程按fps调`termux-camera-photo`落JPEG，libjpeg按1/4 DCT解码，转BGRA后`obs_source_output_video`。带全黑帧过滤(无预览连续拍照时传感器会偶发黑帧) |
 | `termux-mic` | `termux_mic_source` | 分段调`termux-microphone-record`录m4a，ffmpeg解成s16le 48k双声道送入OBS |
@@ -66,7 +66,7 @@ tar xzf source/obs-studio-33.0.3-termux-已打补丁源码.tar.gz
 
 ### 插件内直接改服务端参数
 
-「远端摄像头」源的属性面板里，除地址和缩放外还有一组「服务端」下拉：摄像头、分辨率、JPEG质量、采集模式、帧率上限、画面方向。选中即通过 `GET /api/config?<key>=<value>` 下发到CamStream，服务端会重启采集，画面断一两秒后插件自动重连。下拉框选完会回到「保持不变」，所以它不会覆盖你在网页端调过的值。
+「远端摄像头」源的属性面板里，除地址和缩放外还有一组「服务端」下拉：摄像头、分辨率、JPEG质量、采集模式、帧率上限、画面方向。选中即通过`GET /api/config?<key>=<value>`下发到CamStream，服务端会重启采集，画面断一两秒后插件自动重连。下拉框选完会回到「保持不变」，所以它不会覆盖你在网页端调过的值。
 
 ## 远端摄像头（多机位）
 
