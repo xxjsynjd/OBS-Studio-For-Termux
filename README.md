@@ -1,10 +1,10 @@
 # OBS Studio for Termux(aarch64)
 
-> 作者：**沈诗淳**（GitHub [`xxjsynjd`](https://github.com/xxjsynjd)）· 全网ID「信息技术疑难解答」· 2006年生 · 江苏商贸职业学院
+> 迁移平台作者：**沈诗淳**(GitHub [`xxjsynjd`](https://github.com/xxjsynjd))· 全网ID「信息技术疑难解答」· 2006年生 · 江苏商贸职业学院
 
 > 仓库名就叫 **OBS-Studio-For-Termux**。曾经被改名成 `PATVVT · OBS Edition` 导致不好找，已改回；旧链接由GitHub自动跳转。
 >
-> **pyviz（音频可视化输入源「媒体源(高级)」）已拆到独立仓库**：https://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition
+> **pyviz(音频可视化输入源「媒体源(高级)」)已拆到独立仓库**：https://github.com/xxjsynjd/Python-Audio-to-Video-Visualizer-Tools-OBS-Edition
 > 本仓库只留OBS本体相关：源码补丁、Termux缺的输入源(termux-camera/termux-mic/pulse-system-audio)、打包与deb。
 > **改造 / 修复 / 自研的五个滤镜已各自拆成独立仓库**：
 > [obs-freeze-filter](https://github.com/xxjsynjd/obs-freeze-filter) ·
