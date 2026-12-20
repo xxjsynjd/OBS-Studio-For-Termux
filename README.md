@@ -68,7 +68,7 @@ tar xzf source/obs-studio-33.0.3-termux-已打补丁源码.tar.gz
 
 「远端摄像头」源的属性面板里，除地址和缩放外还有一组「服务端」下拉：摄像头、分辨率、JPEG质量、采集模式、帧率上限、画面方向。选中即通过`GET /api/config?<key>=<value>`下发到CamStream，服务端会重启采集，画面断一两秒后插件自动重连。下拉框选完会回到「保持不变」，所以它不会覆盖你在网页端调过的值。
 
-## 远端摄像头（多机位）
+## 远端摄像头(多机位)
 
 > 这套(Android服务端+OBS取流插件)已经独立成仓库：[xxjsynjd/CamStream](https://github.com/xxjsynjd/CamStream)，本仓库只作归档。
 
@@ -91,7 +91,7 @@ python server/termux-mjpeg-server.py            # 后摄，8080 端口
 CAM_ID=1 python server/termux-mjpeg-server.py   # 前摄
 ```
 
-## 手机端App(CamStream)
+## 手机端App(CamStream，现已改名为Camera Streaming Service，相机推流服务)
 
 `android/` 是一套不依赖gradle的Android工程，用Camera2+ `ImageReader(YUV_420_888)` 持续取帧、App内转NV21压JPEG，内置 HTTP 服务端托管数据面和管理面。
 
@@ -188,7 +188,7 @@ bash packaging/build-deb.sh
 | 02 | `cmake/common/helpers_common.cmake` | 缺browser子模块时`check_obs_browser()`直接FATAL_ERROR |
 | 03 | `plugins/CMakeLists.txt` | 加`ENABLE_BROWSER`/`ENABLE_WEBSOCKET`开关、`OS_TERMUX_SKIP_MODULES`跳过清单、三个自建插件的注册 |
 | 04 | `libobs/util/platform.c` | bionic没有C11的`timespec_get` |
-| 05 | `libobs/util/threading-posix.c` | `os_set_thread_name()` 只在`__GLIBC__`下实现，Android上函数体为空触发`-Werror` |
+| 05 | `libobs/util/threading-posix.c` | `os_set_thread_name()`只在`__GLIBC__`下实现，Android上函数体为空触发`-Werror` |
 | 06 | `libobs-opengl/gl-x11-egl.c` | Android EGL头把`EGLNativeWindowType`定义成`struct ANativeWindow*`，传`xcb_window_t`编译不过 |
 | 07 | `plugins/linux-v4l2/v4l2-output.c` | bionic既无`versionsort`也无`strverscmp`，自写自然排序 |
 | 08 | `plugins/linux-capture/CMakeLists.txt` | Termux的`sys/shm.h`把`shmget`宏替换成`libandroid_shmget`，不链接就加载失败 |
